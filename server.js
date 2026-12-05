@@ -384,12 +384,87 @@ class Room {
   }
 }
 
+/* ================= APP (PWA / APK) ================= */
+const zlib = require('zlib');
+
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (const b of buf) {
+    c ^= b;
+    for (let i = 0; i < 8; i++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+// ícone do app (luva de boxe) gerado pelo próprio servidor, sem arquivos extras
+function makeIcon(size) {
+  const raw = Buffer.alloc(size * (size * 3 + 1));
+  const circle = (x, y, cx, cy, r) => Math.hypot(x - cx, y - cy) < r;
+  for (let j = 0; j < size; j++) {
+    for (let i = 0; i < size; i++) {
+      const x = i / size, y = j / size;
+      let c = [18, 10, 46];
+      if (circle(x, y, 0.5, 0.5, 0.39)) c = [91, 69, 176];
+      if (circle(x, y, 0.52, 0.43, 0.21) || circle(x, y, 0.34, 0.50, 0.10) ||
+          (x > 0.38 && x < 0.68 && y > 0.45 && y < 0.66)) c = [224, 36, 94];
+      if (x > 0.37 && x < 0.69 && y > 0.66 && y < 0.76) c = [255, 255, 255];
+      raw.set(c, j * (size * 3 + 1) + 1 + i * 3);
+    }
+  }
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const len = Buffer.alloc(4), crc = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([len, body, crc]);
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(size, 0);
+  head.writeUInt32BE(size, 4);
+  head[8] = 8; head[9] = 2;
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'),
+    chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+const icons = { '/icon-192.png': makeIcon(192), '/icon-512.png': makeIcon(512) };
+
+const MANIFEST = JSON.stringify({
+  id: '/', name: 'PUSH BATTLE', short_name: 'PUSH BATTLE',
+  description: 'Jogo multiplayer 3D: empurre os adversários para fora da arena.',
+  lang: 'pt-BR', start_url: '/', scope: '/',
+  display: 'fullscreen', orientation: 'landscape',
+  background_color: '#120a2e', theme_color: '#120a2e', categories: ['games'],
+  icons: ['192', '512'].flatMap(s => ['any', 'maskable'].map(purpose =>
+    ({ src: `/icon-${s}.png`, sizes: `${s}x${s}`, type: 'image/png', purpose })))
+});
+
+// o jogo é online: o service worker só mostra um aviso quando não há internet
+const SW = `self.addEventListener('fetch', e => {
+  if (e.request.mode === 'navigate') e.respondWith(fetch(e.request).catch(() =>
+    new Response('Sem internet. Conecte-se e abra o jogo de novo.',
+      { headers: { 'Content-Type': 'text/plain; charset=utf-8' } })));
+});`;
+
+function servePwa(url, res) {
+  const reply = (type, body) => { res.writeHead(200, { 'Content-Type': type }); res.end(body); return true; };
+  if (url === '/manifest.json') return reply('application/manifest+json; charset=utf-8', MANIFEST);
+  if (url === '/sw.js') return reply('text/javascript; charset=utf-8', SW);
+  if (icons[url]) return reply('image/png', icons[url]);
+  if (url === '/.well-known/assetlinks.json') {
+    // coloque na mesma pasta o assetlinks.json que vem no ZIP do PWABuilder
+    const file = path.join(__dirname, 'assetlinks.json');
+    if (fs.existsSync(file)) return reply('application/json', fs.readFileSync(file));
+  }
+  return false;
+}
+
 /* ================= HTTP ================= */
 const shared = () =>
   `window.CFG=${JSON.stringify(CFG)};\n${stepPlayer}\n${doJump}\n${doDash}\n`;
 
 const server = http.createServer((req, res) => {
   const url = req.url.split('?')[0];
+  if (servePwa(url, res)) return;
   if (url === '/shared.js') {
     res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
     return res.end(shared());

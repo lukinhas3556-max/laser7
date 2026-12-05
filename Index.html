@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
 <title>PUSH BATTLE</title>
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#120a2e">
+<link rel="icon" href="/icon-192.png">
 <style>
   * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none; }
   html,body { width:100%; height:100%; overflow:hidden; background:#120a2e; color:#fff; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; touch-action:none; }
@@ -88,6 +91,9 @@
   <button class="act" id="bPunch"><i></i><b>🥊</b><span>SOCO</span></button>
 </div>
 
+<script>
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+</script>
 <script src="/shared.js"></script>
 <script>
   window.addEventListener('error', e => {
