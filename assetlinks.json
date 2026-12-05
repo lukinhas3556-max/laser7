@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "com.onrender.laser7.twa",
+        "sha256_cert_fingerprints": ["B6:3D:80:FE:0F:D2:28:1B:CE:BF:95:95:58:6D:A7:B4:F5:9A:EB:DC:71:1D:4C:32:21:30:18:35:05:A3:C1:16"]
+      }
+    }]
