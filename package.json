@@ -1,0 +1,15 @@
+{
+  "name": "push-battle",
+  "version": "1.0.0",
+  "description": "PUSH BATTLE - jogo multiplayer 3D de empurrar adversários",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

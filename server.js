@@ -1,0 +1,504 @@
+// PUSH BATTLE - servidor autoritativo (salas, física, combate e lasers)
+'use strict';
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const { WebSocketServer } = require('ws');
+
+/* ================= CONFIGURAÇÃO ================= */
+const CFG = {
+  TICK: 60,              // simulações por segundo
+  SNAP_EVERY: 2,         // envia estado a cada 2 ticks (30 Hz)
+  ARENA_R: 11,
+  PLAYER_R: 0.6,
+  SPEED: 7.5,
+  ACCEL: 55,
+  AIR_ACCEL: 18,
+  GRAVITY: 28,
+  JUMP_V: 10,
+  DASH_V: 18,
+  DASH_TIME: 0.18,
+  DASH_CD: 2.0,
+  PUNCH_CD: 3.7,         // exatamente 3,7 s
+  PUNCH_WINDUP: 0.08,
+  PUNCH_ACTIVE: 0.14,
+  PUNCH_RANGE: 2.3,
+  PUNCH_ARC: 0.45,       // cosseno do meio-ângulo (~63°)
+  PUNCH_FORCE: 19,
+  PUNCH_LIFT: 5,
+  LASER_FORCE: 16,
+  LASER_LIVES: 2,        // o 2º acerto de laser elimina
+  FALL_Y: -7,
+  COUNTDOWN: 3
+};
+const MAX_PLAYERS = 4;
+const DT = 1 / CFG.TICK;
+
+/* ================= MOVIMENTO =================
+   Esta função é enviada também ao navegador (/shared.js), para que a
+   previsão do cliente use exatamente a mesma física do servidor. */
+function stepPlayer(p, input, dt, C) {
+  const dec = k => { p[k] = Math.max(0, p[k] - dt); };
+  dec('punchCd'); dec('dashCd'); dec('dashT'); dec('stun'); dec('inv'); dec('punchT');
+
+  let mx = input.x || 0, mz = input.z || 0;
+  const len = Math.hypot(mx, mz);
+  if (len > 1) { mx /= len; mz /= len; }
+  const control = p.alive && !p.falling && p.stun <= 0;
+
+  if (control && len > 0.12) p.face = Math.atan2(mx, mz);
+
+  if (p.dashT <= 0) {
+    if (control) {
+      // aceleração em direção à velocidade desejada
+      const dx = mx * C.SPEED - p.vx, dz = mz * C.SPEED - p.vz;
+      const d = Math.hypot(dx, dz);
+      const max = (p.grounded ? C.ACCEL : C.AIR_ACCEL) * dt;
+      const k = d > max ? max / d : 1;
+      p.vx += dx * k; p.vz += dz * k;
+    } else {
+      // empurrado: perde velocidade aos poucos
+      const f = Math.exp(-(p.grounded ? 2.6 : 0.5) * dt);
+      p.vx *= f; p.vz *= f;
+    }
+    p.vy -= C.GRAVITY * dt;
+  } else {
+    p.vy = 0;
+  }
+
+  p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+
+  const onPlatform = Math.hypot(p.x, p.z) <= C.ARENA_R + 0.15;
+  if (onPlatform && p.y <= 0 && p.y > -0.9) {
+    p.y = 0; p.vy = 0; p.grounded = true;
+  } else {
+    p.grounded = false;
+  }
+  if (p.y <= -0.9) {
+    p.falling = true;
+    // não atravessa a lateral da plataforma de volta para dentro
+    const r = Math.hypot(p.x, p.z), min = C.ARENA_R + C.PLAYER_R;
+    if (r < min && r > 0) { p.x *= min / r; p.z *= min / r; }
+  }
+}
+
+function doJump(p, C) {
+  if (!p.alive || p.falling || p.stun > 0 || !p.grounded) return false;
+  p.vy = C.JUMP_V; p.grounded = false; return true;
+}
+
+function doDash(p, input, C) {
+  if (!p.alive || p.falling || p.stun > 0 || p.dashCd > 0) return false;
+  let mx = input.x || 0, mz = input.z || 0;
+  const len = Math.hypot(mx, mz);
+  if (len > 0.12) { mx /= len; mz /= len; p.face = Math.atan2(mx, mz); }
+  else { mx = Math.sin(p.face); mz = Math.cos(p.face); }
+  p.vx = mx * C.DASH_V; p.vz = mz * C.DASH_V; p.vy = 0;
+  p.dashT = C.DASH_TIME; p.dashCd = C.DASH_CD;
+  return true;
+}
+
+/* ================= LASERS =================
+   Cada laser é um segmento: centro (cx,cz), ângulo, comprimento e altura.
+   Baixos podem ser pulados; altos são curtos e precisam ser contornados. */
+const rand = (a, b) => a + Math.random() * (b - a);
+
+function createLaser(id, elapsed) {
+  const speedMul = Math.min(2.4, 1 + elapsed / 60);
+  const R = CFG.ARENA_R;
+  const r = Math.random();
+  const l = { id, age: 0, warn: Math.max(0.55, 1.0 - elapsed / 200), y0: 0.2, y1: 0.7, spin: 0, vx: 0, vz: 0 };
+
+  if (r < 0.45) {           // varredura: barra baixa que cruza a arena
+    const dir = rand(0, Math.PI * 2);
+    const speed = rand(5.5, 7) * speedMul;
+    l.type = 'sweep';
+    l.cx = -Math.cos(dir) * (R + 1); l.cz = -Math.sin(dir) * (R + 1);
+    l.vx = Math.cos(dir) * speed + rand(-1, 1); l.vz = Math.sin(dir) * speed + rand(-1, 1);
+    l.ang = dir + Math.PI / 2 + rand(-0.35, 0.35);
+    l.spin = rand(-0.2, 0.2);
+    l.len = R * 2;
+    l.life = (2 * R + 3) / speed + l.warn;
+  } else if (r < 0.72) {    // giratório
+    l.type = 'spin';
+    const a = rand(0, Math.PI * 2), d = rand(0, R * 0.45);
+    l.cx = Math.cos(a) * d; l.cz = Math.sin(a) * d;
+    l.ang = rand(0, Math.PI);
+    l.spin = (Math.random() < 0.5 ? -1 : 1) * rand(0.9, 1.4) * speedMul;
+    l.len = rand(10, 15);
+    l.life = rand(3.5, 5.5);
+  } else {                  // poste alto: curto, ricocheteia pela arena
+    l.type = 'wall';
+    const a = rand(0, Math.PI * 2);
+    l.cx = Math.cos(a) * R * 0.8; l.cz = Math.sin(a) * R * 0.8;
+    const dir = a + Math.PI + rand(-0.9, 0.9);
+    const speed = rand(4.5, 6) * speedMul;
+    l.vx = Math.cos(dir) * speed; l.vz = Math.sin(dir) * speed;
+    l.ang = rand(0, Math.PI);
+    l.spin = rand(-1.2, 1.2);
+    l.len = rand(3, 4.5);
+    l.y0 = 0.2; l.y1 = 3.4;
+    l.life = rand(3.5, 5);
+  }
+  return l;
+}
+
+function stepLaser(l, dt) {
+  l.age += dt;
+  if (l.age < l.warn) return;   // aviso: aparece fraco e ainda não machuca
+  l.cx += l.vx * dt; l.cz += l.vz * dt; l.ang += l.spin * dt;
+  if (l.type === 'wall') {
+    const r = Math.hypot(l.cx, l.cz);
+    if (r > CFG.ARENA_R) {
+      const nx = l.cx / r, nz = l.cz / r, dot = l.vx * nx + l.vz * nz;
+      if (dot > 0) { l.vx -= 2 * dot * nx; l.vz -= 2 * dot * nz; }
+    }
+  }
+}
+
+function laserHits(l, p) {
+  if (l.age < l.warn) return false;
+  if (p.y > l.y1 || p.y + 1.7 < l.y0) return false;
+  const ux = Math.cos(l.ang), uz = Math.sin(l.ang), h = l.len / 2;
+  const t = Math.max(-h, Math.min(h, (p.x - l.cx) * ux + (p.z - l.cz) * uz));
+  return Math.hypot(p.x - l.cx - ux * t, p.z - l.cz - uz * t) < CFG.PLAYER_R * 0.75 + 0.08;
+}
+
+/* ================= SALA E PARTIDA ================= */
+const rooms = new Map();
+let nextId = 1;
+
+function makeCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code;
+  do { code = Array.from({ length: 5 }, () => chars[Math.random() * chars.length | 0]).join(''); }
+  while (rooms.has(code));
+  return code;
+}
+
+function send(ws, msg) {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg));
+}
+
+class Room {
+  constructor(code) {
+    this.code = code;
+    this.players = new Map();
+    this.hostId = null;
+    this.state = 'lobby';       // lobby | countdown | playing | ended
+    this.lasers = [];
+    this.events = [];
+    this.tick = 0;
+    this.time = 0;
+    this.countdown = 0;
+    this.nextLaser = 0;
+    this.laserId = 1;
+  }
+
+  broadcast(msg) {
+    const data = JSON.stringify(msg);
+    for (const p of this.players.values()) if (p.ws.readyState === 1) p.ws.send(data);
+  }
+
+  sendLobby() {
+    this.broadcast({
+      t: 'lobby', code: this.code, hostId: this.hostId, state: this.state,
+      players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, color: p.color }))
+    });
+  }
+
+  add(ws, name) {
+    const used = new Set([...this.players.values()].map(p => p.color));
+    const color = [0, 1, 2, 3].find(c => !used.has(c));
+    const p = { id: nextId++, ws, name, color, input: { x: 0, z: 0 }, seq: 0 };
+    this.resetPlayer(p, color);
+    this.players.set(p.id, p);
+    if (!this.hostId) this.hostId = p.id;
+    return p;
+  }
+
+  remove(id) {
+    this.players.delete(id);
+    if (!this.players.size) { rooms.delete(this.code); return; }
+    if (this.hostId === id) this.hostId = this.players.keys().next().value;
+    this.sendLobby();
+    this.checkEnd();
+  }
+
+  resetPlayer(p, slot) {
+    const a = slot * Math.PI / 2;
+    Object.assign(p, {
+      x: Math.cos(a) * 6, y: 0, z: Math.sin(a) * 6, vx: 0, vy: 0, vz: 0,
+      face: Math.atan2(-Math.cos(a), -Math.sin(a)), grounded: true,
+      alive: true, falling: false, lives: CFG.LASER_LIVES,
+      punchCd: 0, dashCd: 0, dashT: 0, stun: 0, inv: 0, punchT: 0,
+      punchHit: new Set(), wantJump: false, wantDash: false, wantPunch: false
+    });
+    p.input = { x: 0, z: 0 };
+  }
+
+  start() {
+    this.state = 'countdown';
+    this.countdown = CFG.COUNTDOWN;
+    this.time = 0;
+    this.lasers = [];
+    this.events = [];
+    this.nextLaser = 1.2;
+    let i = 0;
+    // 2 jogadores começam frente a frente
+    const slots = this.players.size === 2 ? [0, 2] : [0, 1, 2, 3];
+    for (const p of this.players.values()) this.resetPlayer(p, slots[i++]);
+    this.sendLobby();
+    this.broadcast({ t: 'start' });
+  }
+
+  alivePlayers() { return [...this.players.values()].filter(p => p.alive); }
+
+  eliminate(p, cause) {
+    if (!p.alive) return;
+    p.alive = false;
+    this.events.push({ e: 'out', id: p.id, cause });
+  }
+
+  checkEnd() {
+    if (this.state !== 'playing' && this.state !== 'countdown') return;
+    const alive = this.alivePlayers();
+    if (alive.length > 1) return;
+    this.state = 'ended';
+    this.broadcast(this.snapshot());
+    this.broadcast({ t: 'end', winnerId: alive[0] ? alive[0].id : null, time: this.time });
+    this.sendLobby();
+  }
+
+  update() {
+    this.tick++;
+    if (this.state === 'countdown') {
+      this.countdown -= DT;
+      if (this.countdown <= 0) this.state = 'playing';
+    } else if (this.state === 'playing') {
+      this.simulate();
+    } else return;
+
+    if (this.tick % CFG.SNAP_EVERY === 0) {
+      this.broadcast(this.snapshot());
+      this.events = [];
+    }
+    if (this.state === 'playing') this.checkEnd();
+  }
+
+  simulate() {
+    this.time += DT;
+    const all = [...this.players.values()];
+
+    for (const p of all) {
+      if (p.wantJump && doJump(p, CFG)) this.events.push({ e: 'jump', id: p.id });
+      if (p.wantDash && doDash(p, p.input, CFG)) this.events.push({ e: 'dash', id: p.id });
+      const punch = p.wantPunch;
+      p.wantJump = p.wantDash = p.wantPunch = false;
+      stepPlayer(p, p.input, DT, CFG);
+      // margem de 1 ms evita erro de arredondamento no cooldown
+      if (punch && p.alive && !p.falling && p.stun <= 0 && p.punchCd <= 0.001) {
+        p.punchCd = CFG.PUNCH_CD;
+        p.punchT = CFG.PUNCH_WINDUP + CFG.PUNCH_ACTIVE;
+        p.punchHit = new Set();
+        this.events.push({ e: 'punch', id: p.id });
+      }
+    }
+
+    // socos: área de colisão em cone à frente do personagem
+    for (const a of all) {
+      if (!a.alive || a.stun > 0 || a.punchT <= 0 || a.punchT > CFG.PUNCH_ACTIVE) continue;
+      const fx = Math.sin(a.face), fz = Math.cos(a.face);
+      for (const b of all) {
+        if (a === b || !b.alive || b.falling || a.punchHit.has(b.id)) continue;
+        const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
+        if (d > CFG.PUNCH_RANGE || Math.abs(b.y - a.y) > 1.5) continue;
+        if (d > 0.001 && (dx * fx + dz * fz) / d < CFG.PUNCH_ARC) continue;
+        a.punchHit.add(b.id);
+        b.vx = fx * CFG.PUNCH_FORCE; b.vz = fz * CFG.PUNCH_FORCE; b.vy = CFG.PUNCH_LIFT;
+        b.stun = 0.55; b.dashT = 0; b.grounded = false;
+        this.events.push({ e: 'hit', id: b.id, by: a.id, x: b.x, y: b.y + 1, z: b.z });
+      }
+    }
+
+    // colisão entre jogadores
+    for (let i = 0; i < all.length; i++) {
+      for (let j = i + 1; j < all.length; j++) {
+        const a = all[i], b = all[j];
+        if (!a.alive || !b.alive || Math.abs(a.y - b.y) > 1.5) continue;
+        let dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
+        const min = CFG.PLAYER_R * 2;
+        if (d >= min) continue;
+        if (d < 0.001) { dx = 1; dz = 0; d = 1; }
+        const push = (min - Math.min(d, min)) / 2;
+        a.x -= dx / d * push; a.z -= dz / d * push;
+        b.x += dx / d * push; b.z += dz / d * push;
+      }
+    }
+
+    // lasers: surgem e somem continuamente, cada vez mais rápidos
+    this.nextLaser -= DT;
+    const maxLasers = Math.min(6, 2 + Math.floor(this.time / 20));
+    if (this.nextLaser <= 0 && this.lasers.length < maxLasers) {
+      this.lasers.push(createLaser(this.laserId++, this.time));
+      this.nextLaser = Math.max(0.55, 1.7 - this.time / 60) * rand(0.7, 1.3);
+    }
+    for (const l of this.lasers) stepLaser(l, DT);
+    this.lasers = this.lasers.filter(l => l.age < l.life);
+
+    for (const p of all) {
+      if (!p.alive) continue;
+      if (p.inv <= 0 && !p.falling) {
+        const l = this.lasers.find(l => laserHits(l, p));
+        if (l) {
+          p.lives--;
+          p.inv = 1.4; p.stun = 0.7; p.dashT = 0; p.punchT = 0;
+          // joga o jogador para longe do feixe
+          let nx = -Math.sin(l.ang), nz = Math.cos(l.ang);
+          if ((p.x - l.cx) * nx + (p.z - l.cz) * nz < 0) { nx = -nx; nz = -nz; }
+          p.vx = nx * CFG.LASER_FORCE; p.vz = nz * CFG.LASER_FORCE; p.vy = 7; p.grounded = false;
+          this.events.push({ e: 'zap', id: p.id, x: p.x, y: p.y + 0.8, z: p.z });
+          if (p.lives <= 0) this.eliminate(p, 'laser');
+        }
+      }
+      if (p.y < CFG.FALL_Y) this.eliminate(p, 'fall');
+    }
+  }
+
+  snapshot() {
+    const n = v => Math.round(v * 1000) / 1000;
+    return {
+      t: 's', state: this.state, time: n(this.time), count: n(Math.max(0, this.countdown)),
+      p: [...this.players.values()].map(p => ({
+        id: p.id, x: n(p.x), y: n(p.y), z: n(p.z), vx: n(p.vx), vy: n(p.vy), vz: n(p.vz),
+        face: n(p.face), grounded: p.grounded, alive: p.alive, falling: p.falling, lives: p.lives,
+        punchCd: n(p.punchCd), dashCd: n(p.dashCd), dashT: n(p.dashT), stun: n(p.stun),
+        inv: n(p.inv), punchT: n(p.punchT), seq: p.seq
+      })),
+      l: this.lasers.map(l => ({
+        id: l.id, x: n(l.cx), z: n(l.cz), a: n(l.ang), len: n(l.len), y0: l.y0, y1: l.y1,
+        on: l.age >= l.warn, type: l.type
+      })),
+      ev: this.events
+    };
+  }
+}
+
+/* ================= HTTP ================= */
+const shared = () =>
+  `window.CFG=${JSON.stringify(CFG)};\n${stepPlayer}\n${doJump}\n${doDash}\n`;
+
+const server = http.createServer((req, res) => {
+  const url = req.url.split('?')[0];
+  if (url === '/shared.js') {
+    res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end(shared());
+  }
+  if (url === '/' || url.toLowerCase() === '/index.html') {
+    // aceita Index.html ou index.html (na mesma pasta ou em /public)
+    const file = ['Index.html', 'index.html', 'public/Index.html', 'public/index.html']
+      .map(f => path.join(__dirname, f)).find(f => fs.existsSync(f));
+    if (file) {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      return fs.createReadStream(file).pipe(res);
+    }
+  }
+  res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+  res.end('Não encontrado');
+});
+
+/* ================= WEBSOCKET ================= */
+const wss = new WebSocketServer({ server, maxPayload: 2048 });
+
+wss.on('connection', ws => {
+  let room = null, me = null;
+  ws.isAlive = true;
+  ws.on('pong', () => { ws.isAlive = true; });
+  ws.on('error', () => {});
+
+  const leave = () => {
+    if (room && me) room.remove(me.id);
+    room = me = null;
+  };
+
+  const join = (r, name) => {
+    room = r;
+    me = r.add(ws, name);
+    send(ws, { t: 'joined', id: me.id, code: r.code });
+    r.sendLobby();
+  };
+
+  ws.on('message', raw => {
+    let m;
+    try { m = JSON.parse(raw); } catch { return; }
+    if (!m || typeof m !== 'object') return;
+    const name = String(m.name || '').trim().slice(0, 12) || 'Jogador';
+
+    if (m.t === 'create') {
+      leave();
+      const code = makeCode();
+      const r = new Room(code);
+      rooms.set(code, r);
+      join(r, name);
+    } else if (m.t === 'join') {
+      leave();
+      const r = rooms.get(String(m.code || '').trim().toUpperCase());
+      if (!r) return send(ws, { t: 'error', msg: 'Sala não encontrada.' });
+      if (r.players.size >= MAX_PLAYERS) return send(ws, { t: 'error', msg: 'Sala cheia (máximo 4).' });
+      if (r.state === 'playing' || r.state === 'countdown')
+        return send(ws, { t: 'error', msg: 'A partida já começou.' });
+      join(r, name);
+    } else if (m.t === 'ping') {
+      send(ws, { t: 'pong', ts: m.ts });
+    } else if (!room) {
+      return;
+    } else if (m.t === 'leave') {
+      leave();
+    } else if (m.t === 'start') {
+      if (me.id === room.hostId && room.players.size >= 2 &&
+          (room.state === 'lobby' || room.state === 'ended')) room.start();
+    } else if (m.t === 'input') {
+      const num = v => (Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0);
+      me.input = { x: num(m.x), z: num(m.z) };
+      me.seq = Number.isFinite(m.seq) ? m.seq : me.seq;
+      if (room.state === 'playing') {
+        if (m.jump) me.wantJump = true;
+        if (m.dash) me.wantDash = true;
+        if (m.punch) me.wantPunch = true;
+      }
+    }
+  });
+
+  ws.on('close', leave);
+});
+
+/* ================= LOOPS ================= */
+function startLoops() {
+  let last = Date.now(), acc = 0;
+  setInterval(() => {
+    const now = Date.now();
+    acc = Math.min(0.25, acc + (now - last) / 1000);
+    last = now;
+    while (acc >= DT) {
+      for (const r of rooms.values()) r.update();
+      acc -= DT;
+    }
+  }, 1000 / CFG.TICK / 2);
+
+  // derruba conexões mortas (celular sem sinal, app fechado)
+  setInterval(() => {
+    for (const ws of wss.clients) {
+      if (!ws.isAlive) { ws.terminate(); continue; }
+      ws.isAlive = false;
+      ws.ping();
+    }
+  }, 10000);
+}
+
+if (require.main === module) {
+  const PORT = process.env.PORT || 3000;
+  startLoops();
+  server.listen(PORT, () => console.log(`PUSH BATTLE rodando em http://localhost:${PORT}`));
+}
+
+module.exports = { CFG, Room, rooms, server, startLoops, createLaser, laserHits };
