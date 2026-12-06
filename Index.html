@@ -9,6 +9,27 @@
 <meta name="theme-color" content="#120a2e">
 <link rel="icon" href="/icon-192.png">
 <style>
+  #profileBtn { width:auto; flex:none; padding:9px 18px; font-size:15px; background:#f59b14; box-shadow:0 5px 0 #a8650a; }
+  #profile { justify-content:safe center; gap:8px; background:radial-gradient(circle at 50% 0%, #3d2790, #120a2e 70%); }
+  .card { width:min(460px,100%); flex:none; border-radius:18px; background:rgba(255,255,255,.07); border:2px solid rgba(255,255,255,.14); }
+  #pHead { display:flex; align-items:center; gap:12px; padding:10px 14px; }
+  #pLevel { width:60px; height:60px; flex:none; border-radius:50%; display:flex; flex-direction:column; align-items:center; justify-content:center; background:linear-gradient(#ffe14d,#f59b14); color:#2b1650; font-weight:900; font-size:24px; line-height:1; box-shadow:0 0 18px rgba(255,225,77,.5); }
+  #pLevel small { font-size:9px; }
+  #pInfo { flex:1; min-width:0; text-align:left; }
+  #pName { font-size:22px; font-weight:900; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  #pRank { color:#ffe14d; font-weight:800; font-size:13px; }
+  .bar { height:9px; margin:5px 0 3px; border-radius:9px; background:rgba(0,0,0,.45); overflow:hidden; }
+  .bar i { display:block; height:100%; background:linear-gradient(90deg,#00f5ff,#ff4dd2); }
+  #pXp { font-size:11px; opacity:.75; }
+  .grid { width:min(460px,100%); flex:none; display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .stat { border-radius:16px; padding:8px; text-align:center; font-weight:800; font-size:13px; }
+  .stat b { display:block; font-size:34px; font-weight:900; text-shadow:0 3px 0 rgba(0,0,0,.3); }
+  #sWinsBox { background:linear-gradient(#f5a914,#c46a00); }
+  #sKosBox { background:linear-gradient(#ff4d7d,#a8123f); }
+  .mini { grid-template-columns:repeat(4,1fr); gap:6px; }
+  .mini .stat { background:rgba(255,255,255,.08); font-size:10px; padding:6px 2px; }
+  .mini b { font-size:20px; }
+  #profileBack { flex:none; padding:10px; }
   * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none; }
   html,body { width:100%; height:100%; overflow:hidden; background:#120a2e; color:#fff; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; touch-action:none; }
   canvas { display:block; position:fixed; inset:0; }
@@ -45,6 +66,39 @@
   #bDash { width:76px; height:76px; background:#f59b14; right:calc(34px + env(safe-area-inset-right)); bottom:calc(146px + env(safe-area-inset-bottom)); }
   #resultTitle { font-size:clamp(34px,10vw,60px); font-weight:900; text-align:center; }
   #loadErr { color:#ff9db0; text-align:center; }
+  #groupPanel { display:none; flex-direction:column; align-items:center; gap:10px; width:100%; }
+  #menu.group #groupPanel { display:flex; }
+  #menu.group #groupBtn { display:none; }
+  #groupBtn { position:fixed; right:calc(20px + env(safe-area-inset-right)); bottom:calc(20px + env(safe-area-inset-bottom)); width:auto; min-width:130px; padding:13px 26px; z-index:11; }
+  #wait { background:transparent; justify-content:space-between; padding:calc(18px + env(safe-area-inset-top)) 14px calc(16px + env(safe-area-inset-bottom)); }
+  #waitTitle { font-size:clamp(20px,5.5vw,34px); font-weight:900; font-style:italic; text-align:center; text-shadow:0 3px 0 #e0245e; }
+  #waitInfo { color:#ffe14d; font-weight:800; text-align:center; margin-top:4px; }
+  #waitSlots { display:grid; grid-template-columns:repeat(6,1fr); gap:6px; width:min(460px,100%); margin-bottom:10px; }
+  .ws { background:rgba(0,0,0,.45); border:2px dashed rgba(255,255,255,.3); border-radius:12px; padding:8px 4px; text-align:center; font-size:12px; font-weight:800; overflow:hidden; white-space:nowrap; }
+  .ws.in { border-style:solid; }
+  .ws .dot { margin:0 auto 5px; background:#555; }
+  #waitBottom { width:100%; display:flex; flex-direction:column; align-items:center; }
+  #cancel { width:auto; min-width:160px; padding:10px 24px; }
+  #gear { position:fixed; top:calc(12px + env(safe-area-inset-top)); right:calc(12px + env(safe-area-inset-right)); width:48px; height:48px; font-size:24px; border:0; border-radius:50%; background:#3a2d6e; box-shadow:0 4px 0 #241a4a; z-index:11; cursor:pointer; }
+  .row { width:min(300px,100%); display:flex; align-items:center; gap:10px; font-weight:800; }
+  .row input[type=range] { flex:1; width:auto; padding:0; border:0; background:transparent; touch-action:none; }
+  #editBar { position:fixed; top:calc(8px + env(safe-area-inset-top)); left:50%; transform:translateX(-50%); width:min(340px,94%); display:none; flex-direction:column; align-items:center; gap:8px; padding:10px; border-radius:14px; background:rgba(0,0,0,.75); z-index:12; font-size:13px; text-align:center; }
+  #editBar.on { display:flex; }
+  #editBar .btn { padding:9px; font-size:14px; }
+  #hud.edit #top, #hud.edit #big, #hud.edit #leftZone { display:none; }
+  #hud.edit #stick, #hud.edit .act { pointer-events:auto; touch-action:none; outline:2px dashed #fff; }
+  #hud.edit .sel { outline:3px solid #ffe14d; }
+  canvas#hero { position:static; width:150px; height:170px; flex:none; pointer-events:none; }
+  @media (orientation:landscape) {
+    canvas#hero { position:fixed; inset:auto; left:calc(50% - 165px - min(240px, 50% - 175px)); top:24%; width:min(240px, calc(50% - 175px)); height:52%; }
+    #profileBtn { position:fixed; top:calc(24% - 48px); left:calc(50% - 165px - min(240px, 50% - 175px) / 2); transform:translateX(-50%); }
+    #profileBtn:active { transform:translate(-50%, 3px); }
+    #customBtn { position:fixed; top:calc(76% + 6px); left:calc(50% - 165px - min(240px, 50% - 175px) / 2); transform:translateX(-50%); }
+    #customBtn:active { transform:translate(-50%, 3px); }
+  }
+  #customBtn { width:auto; flex:none; padding:10px 18px; font-size:15px; }
+  #menu.group #playBtn { background:#1d5fc4; box-shadow:0 5px 0 #123d82; }
+  #menu.group #playBtn:active { box-shadow:0 2px 0 #123d82; }
 </style>
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
@@ -53,11 +107,19 @@
 <body>
 
 <div id="menu" class="screen on">
+  <button class="btn" id="profileBtn">👤 PERFIL</button>
+  <canvas id="hero"></canvas>
+  <button class="btn" id="customBtn">CUSTOMIZAR</button>
   <h1>PUSH BATTLE</h1>
   <input id="name" maxlength="12" placeholder="Seu nome">
-  <button class="btn play" id="create">CRIAR SALA</button>
-  <input id="code" maxlength="5" placeholder="CÓDIGO" autocomplete="off">
-  <button class="btn" id="join">ENTRAR EM SALA</button>
+  <button class="btn play" id="playBtn">JOGAR</button>
+  <button class="btn play" id="groupBtn">GRUPO</button>
+  <div id="groupPanel">
+    <button class="btn play" id="create">CRIAR SALA</button>
+    <input id="code" maxlength="5" placeholder="CÓDIGO" autocomplete="off">
+    <button class="btn" id="join">ENTRAR EM SALA</button>
+    <button class="btn ghost" id="groupBack">VOLTAR</button>
+  </div>
   <div class="err" id="menuErr">Conectando...</div>
   <div id="loadErr"></div>
 </div>
@@ -71,10 +133,61 @@
   <button class="btn ghost" id="leave">SAIR</button>
 </div>
 
+<div id="wait" class="screen">
+  <div>
+    <div id="waitTitle"></div>
+    <div id="waitInfo"></div>
+  </div>
+  <div id="waitBottom">
+    <div id="waitSlots"></div>
+    <button class="btn ghost" id="cancel">CANCELAR</button>
+  </div>
+</div>
+
 <div id="result" class="screen">
   <div id="resultTitle"></div>
   <div id="resultSub"></div>
+  <div id="resultXp" style="color:#ffe14d;font-weight:800;text-align:center;white-space:pre-line"></div>
   <button class="btn play" id="again">VOLTAR AO LOBBY</button>
+</div>
+
+<button id="gear" aria-label="Configurações">⚙️</button>
+
+<div id="config" class="screen">
+  <h1>CONFIGURAÇÕES</h1>
+  <button class="btn" id="soundBtn"></button>
+  <label class="row">Volume <input type="range" id="vol" min="0" max="100"><span id="volTxt"></span></label>
+  <button class="btn" id="editHud">CUSTOMIZAR HUD</button>
+  <button class="btn ghost" id="cfgBack">VOLTAR</button>
+</div>
+
+<div id="profile" class="screen">
+  <div class="card" id="pHead">
+    <div id="pLevel"><small>NÍVEL</small><span id="pLevelN"></span></div>
+    <div id="pInfo">
+      <div id="pName"></div>
+      <div id="pRank"></div>
+      <div class="bar"><i id="pBar"></i></div>
+      <div id="pXp"></div>
+    </div>
+  </div>
+  <div class="grid">
+    <div class="stat" id="sWinsBox">🏆 VITÓRIAS<b id="sWins"></b></div>
+    <div class="stat" id="sKosBox">🥊 NOCAUTES<b id="sKos"></b></div>
+  </div>
+  <div class="grid mini">
+    <div class="stat">PARTIDAS<b id="sGames"></b></div>
+    <div class="stat">% VITÓRIAS<b id="sRate"></b></div>
+    <div class="stat">MELHOR SEQUÊNCIA<b id="sStreak"></b></div>
+    <div class="stat">RECORDE DE NOCAUTES<b id="sBest"></b></div>
+  </div>
+  <button class="btn ghost" id="profileBack">VOLTAR</button>
+</div>
+
+<div id="editBar">
+  <div>Arraste os controles. Toque em um para mudar o tamanho.</div>
+  <label class="row">Tamanho <input type="range" id="size" min="60" max="150"></label>
+  <div class="row"><button class="btn ghost" id="hudReset">PADRÃO</button><button class="btn play" id="hudSave">SALVAR</button></div>
 </div>
 
 <div id="hud">
@@ -107,10 +220,26 @@
 <script type="module">
 import * as THREE from 'three';
 
-const CFG = window.CFG;
+// valores reserva: permitem jogar com bots mesmo sem o shared.js
+const CFG = window.CFG || { ARENA_R: 10, SPEED: 7, TICK: 30, PUNCH_CD: 0.8, DASH_CD: 2.5 };
 const $ = id => document.getElementById(id);
-const COLORS = [0xff4d6d, 0x3da9ff, 0x45d96b, 0xffd23f];
+const COLORS = [0xff4d6d, 0x3da9ff, 0x45d96b, 0xffd23f, 0xb86bff, 0xff8c32];
 const hex = c => '#' + c.toString(16).padStart(6, '0');
+
+/* ================= PREFERÊNCIAS ================= */
+function load(k, def) { try { return JSON.parse(localStorage.getItem(k)) || def; } catch { return def; } }
+function store(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+const sound = load('pb_sound', { on: true, vol: 80 });
+const HUD_IDS = ['stick', 'bPunch', 'bJump', 'bDash'];
+let hudCfg = load('pb_hud', {}), editing = false, cfgFrom = null;
+function applyHud() {
+  for (const id of HUD_IDS) {
+    const el = $(id), p = hudCfg[id], half = { stick: 65, bPunch: 50, bJump: 38, bDash: 38 }[id];
+    Object.assign(el.style, p
+      ? { left: `calc(${p.x * 100}% - ${half}px)`, top: `calc(${p.y * 100}% - ${half}px)`, right: 'auto', bottom: 'auto', scale: String(p.s) }
+      : { left: '', top: '', right: '', bottom: '', scale: '' });
+  }
+}
 
 /* ================= ESTADO ================= */
 let ws, myId = null, hostId = null, roster = [], phase = 'menu';
@@ -159,12 +288,14 @@ function mesh(geo, material, x = 0, y = 0, z = 0, parent = scene) {
 
 // arena: plataforma flutuante com borda neon
 const R = CFG.ARENA_R;
-mesh(new THREE.CylinderGeometry(R, R - 1.5, 2, 48), mat(0x3b2a7a), 0, -1.01).receiveShadow = true;
-const floor = mesh(new THREE.CircleGeometry(R, 48), mat(0x5b45b0), 0, 0);
+const arena = new THREE.Group();
+scene.add(arena);
+mesh(new THREE.CylinderGeometry(R, R - 1.5, 2, 48), mat(0x3b2a7a), 0, -1.01, 0, arena).receiveShadow = true;
+const floor = mesh(new THREE.CircleGeometry(R, 48), mat(0x5b45b0), 0, 0, 0, arena);
 floor.rotation.x = -Math.PI / 2;
 floor.receiveShadow = true;
 for (const [r, w, c] of [[R - 0.12, 0.12, 0x00f5ff], [R * 0.62, 0.06, 0xff4dd2], [R * 0.28, 0.06, 0xffe14d]]) {
-  const ring = mesh(new THREE.TorusGeometry(r, w, 8, 64), new THREE.MeshBasicMaterial({ color: c }), 0, 0.01);
+  const ring = mesh(new THREE.TorusGeometry(r, w, 8, 64), new THREE.MeshBasicMaterial({ color: c }), 0, 0.01, 0, arena);
   ring.rotation.x = Math.PI / 2;
   ring.scale.z = 0.3;
 }
@@ -242,7 +373,26 @@ function createAvatar(info, isMe) {
   return { root, body, arms, legs, walk: 0, hand: 0, punchAnim: 0, flash: 0 };
 }
 
+/* ================= TRAMPOLINS ================= */
+const TRAMP_R = 2, TRAMP_Y = -1;
+const trampMeshes = new Map();
+function updateTramps(list) {
+  for (const t of list) {
+    if (trampMeshes.has(t.id)) continue;
+    const g = new THREE.Group();
+    g.position.set(t.x, TRAMP_Y, t.z);
+    mesh(new THREE.CylinderGeometry(TRAMP_R, TRAMP_R, 0.2, 32), mat(0x2b2140), 0, -0.1, 0, g);
+    mesh(new THREE.TorusGeometry(TRAMP_R, 0.2, 8, 40), mat(0x45d96b, { emissive: 0x1c7a3a }), 0, 0.02, 0, g).rotation.x = Math.PI / 2;
+    mesh(new THREE.TorusGeometry(TRAMP_R * 0.5, 0.08, 8, 32), new THREE.MeshBasicMaterial({ color: 0xffe14d }), 0, 0.03, 0, g).rotation.x = Math.PI / 2;
+    scene.add(g);
+    trampMeshes.set(t.id, g);
+  }
+  for (const [id, g] of trampMeshes)
+    if (!list.some(t => t.id === id)) { scene.remove(g); trampMeshes.delete(id); }
+}
+
 function clearAvatars() {
+  updateTramps([]);
   for (const a of avatars.values()) scene.remove(a.root);
   avatars.clear();
   for (const l of laserMeshes.values()) scene.remove(l.group);
@@ -357,24 +507,49 @@ function updateParticles(dt) {
 /* ================= SOM ================= */
 let audio;
 function beep(freq, dur, type = 'square', vol = 0.08) {
-  if (!audio) return;
+  vol *= sound.on ? sound.vol / 100 : 0;
+  if (!audio || vol <= 0) return;
   const o = audio.createOscillator(), g = audio.createGain();
   o.type = type;
   o.frequency.setValueAtTime(freq, audio.currentTime);
   o.frequency.exponentialRampToValueAtTime(Math.max(40, freq / 3), audio.currentTime + dur);
   g.gain.setValueAtTime(vol, audio.currentTime);
-  g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + dur);
+  g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + dur);
   o.connect(g).connect(audio.destination);
   o.start();
   o.stop(audio.currentTime + dur);
 }
 let shake = 0;
 
+// feedback de quando o SEU soco acerta
+const pows = [];
+function hitFeedback(ev) {
+  burst(ev.x, ev.y, ev.z, 0xffe14d, 14);
+  const sp = nameTag('POOW!', 0xffe14d);
+  sp.position.set(ev.x + 0.5, ev.y + 0.5, ev.z);
+  scene.add(sp);
+  pows.push({ sp, t: 0 });
+  beep(760, 0.12, 'triangle', 0.18);
+}
+function updatePows(dt) {
+  for (let i = pows.length - 1; i >= 0; i--) {
+    const p = pows[i];
+    p.t += dt;
+    const k = 1 + Math.max(0, 0.15 - p.t) * 6;
+    p.sp.scale.set(3.2 * k, 0.8 * k, 1);
+    p.sp.position.y += dt;
+    p.sp.material.opacity = Math.min(1, (0.7 - p.t) * 4);
+    if (p.t >= 0.7) { scene.remove(p.sp); p.sp.material.map.dispose(); p.sp.material.dispose(); pows.splice(i, 1); }
+  }
+}
+
 function handleEvent(ev) {
+  trackStats(ev);
   const a = avatars.get(ev.id);
   if (ev.e === 'punch' && a) { a.hand ^= 1; a.punchAnim = 0.32; beep(260, 0.1, 'triangle'); }
   if (ev.e === 'hit') {
     burst(ev.x, ev.y, ev.z, 0xffffff);
+    if (ev.by === myId) hitFeedback(ev);
     beep(150, 0.2, 'square', 0.15);
     if (ev.id === myId || ev.by === myId) { shake = 0.35; navigator.vibrate?.(60); }
   }
@@ -385,6 +560,7 @@ function handleEvent(ev) {
   }
   if (ev.e === 'jump') beep(520, 0.08, 'sine');
   if (ev.e === 'dash') beep(380, 0.12, 'sine');
+  if (ev.e === 'bounce') { burst(ev.x, ev.y, ev.z, 0x45d96b, 18); beep(180, 0.15, 'sine', 0.15); beep(700, 0.25, 'triangle', 0.12); }
   if (ev.e === 'out') beep(220, 0.6, 'sawtooth');
 }
 
@@ -392,12 +568,16 @@ function handleEvent(ev) {
 const send = m => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
 
 function show(screen) {
-  for (const id of ['menu', 'lobby', 'result']) $(id).classList.toggle('on', id === screen);
+  for (const id of ['menu', 'wait', 'lobby', 'result', 'config', 'profile']) $(id).classList.toggle('on', id === screen);
+  $('gear').style.display = screen === 'menu' || screen === 'lobby' ? '' : 'none';
 }
 
 function toMenu(msg) {
+  closeSettings();
   phase = 'menu';
   clearTimeout(endTimer);
+  local = null;
+  stopQueue();
   myId = null; latest = null; pred = null; snaps = []; roster = [];
   clearAvatars();
   $('hud').classList.remove('on');
@@ -406,9 +586,14 @@ function toMenu(msg) {
 }
 
 function connect() {
+  // sem servidor (arquivo aberto sozinho): só existe a partida com bots
+  if (!window.CFG || !location.host) { $('menuErr').textContent = 'Modo offline: toque em JOGAR para jogar com bots.'; return; }
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
   ws.onopen = () => { $('menuErr').textContent = ''; send({ t: 'ping', ts: performance.now() }); };
-  ws.onclose = () => { toMenu('Sem conexão. Reconectando...'); setTimeout(connect, 2000); };
+  ws.onclose = () => {
+    if (phase !== 'queue' && !local && !(phase === 'menu' && cfgFrom)) toMenu('Sem conexão. Reconectando...');
+    setTimeout(connect, 2000);
+  };
   ws.onmessage = e => onMessage(JSON.parse(e.data));
 }
 setInterval(() => send({ t: 'ping', ts: performance.now() }), 2000);
@@ -416,6 +601,12 @@ setInterval(() => send({ t: 'ping', ts: performance.now() }), 2000);
 function onMessage(m) {
   if (m.t === 'pong') {
     ping = ping * 0.7 + (performance.now() - m.ts) * 0.3;
+  } else if (local) {
+    return; // partida com bots: ignora o servidor
+  } else if (phase === 'queue' && m.t !== 'start') {
+    // fila online (o servidor precisa tratar a mensagem 'quick')
+    if (m.t === 'joined') myId = m.id;
+    if (m.t === 'lobby') { hostId = m.hostId; roster = m.players; queue.online = m.players; renderWait(); }
   } else if (m.t === 'error') {
     $('menuErr').textContent = m.msg;
   } else if (m.t === 'joined') {
@@ -464,6 +655,14 @@ function renderLobby(m) {
 }
 
 function startMatch() {
+  matchKos = 0;
+  matchPunches = 0;
+  matchDist = 0;
+  lastPos = null;
+  lastHits.clear();
+  arena.scale.set(local ? ARENA_SCALE : 1, 1, local ? ARENA_SCALE : 1);
+  closeSettings();
+  stopQueue();
   clearTimeout(endTimer);
   clearAvatars();
   snaps = []; latest = null; pred = null; history = [];
@@ -477,12 +676,14 @@ function startMatch() {
 function endMatch(m) {
   phase = 'ending';
   resetStick();
+  recordMatch(m.winnerId === myId || !!m.winnerIds?.includes(myId));
   const winner = roster.find(p => p.id === m.winnerId);
   endTimer = setTimeout(() => {
-    const won = m.winnerId === myId;
-    $('resultTitle').textContent = m.winnerId === null ? '🤝 EMPATE' : won ? '🏆 VITÓRIA!' : '💥 DERROTA';
+    const winners = m.winnerIds || [];
+    const won = m.winnerId === myId || winners.includes(myId);
+    $('resultTitle').textContent = m.winnerId === null && !winners.length ? '🤝 EMPATE' : won ? '🏆 VITÓRIA!' : '💥 DERROTA';
     $('resultTitle').style.color = won ? '#ffe14d' : '#ff6b8a';
-    $('resultSub').textContent = (winner ? `${winner.name} venceu` : 'Ninguém sobreviveu') + ` • ${clock(m.time)}`;
+    $('resultSub').textContent = (winners.length ? `Tempo esgotado! Venceram: ${roster.filter(p => winners.includes(p.id)).map(p => p.name).join(', ')}` : winner ? `${winner.name} venceu` : 'Ninguém sobreviveu') + ` • ${clock(m.time)}`;
     $('hud').classList.remove('on');
     show('result');
   }, 1200);
@@ -568,7 +769,7 @@ function resetStick() {
   stickPointer = null;
   input.x = input.z = 0;
   knob.style.transform = '';
-  stick.style.left = stick.style.top = stick.style.bottom = '';
+  applyHud();
 }
 function moveStick(e) {
   let dx = e.clientX - origin.x, dy = e.clientY - origin.y;
@@ -616,6 +817,282 @@ addEventListener('keyup', e => { keys.delete(e.code); if (phase === 'game') keyM
 addEventListener('blur', () => { keys.clear(); resetStick(); });
 document.addEventListener('contextmenu', e => e.preventDefault());
 
+/* ================= TELA DE ESPERA ================= */
+const MAX = 6, WAIT = 12;
+const ARENA_SCALE = 1.25; // arena das partidas com bots
+const BOT_R = CFG.ARENA_R * ARENA_SCALE;
+const TIME_LIMIT = 6 * 60; // segundos
+const BOT_NAMES = ['Zeca', 'Pipoca', 'Turbo', 'Biscoito', 'Faísca', 'Paçoca', 'Trovão', 'Jujuba'];
+let queue = null, local = null;
+
+const preview = new THREE.Scene();
+const bg = document.createElement('canvas');
+bg.width = bg.height = 256;
+const bgc = bg.getContext('2d');
+const grad = bgc.createRadialGradient(128, 128, 10, 128, 128, 180);
+grad.addColorStop(0, '#8b5cf6'); grad.addColorStop(1, '#190b3d');
+bgc.fillStyle = grad; bgc.fillRect(0, 0, 256, 256);
+preview.background = new THREE.CanvasTexture(bg);
+preview.background.colorSpace = THREE.SRGBColorSpace;
+preview.add(new THREE.HemisphereLight(0xffffff, 0x40205a, 1.8));
+const key = new THREE.DirectionalLight(0xffffff, 1.5);
+key.position.set(3, 5, 6);
+preview.add(key);
+mesh(new THREE.CylinderGeometry(1.5, 1.2, 0.35, 40), mat(0x3b2a7a), 0, -0.35, 0, preview);
+mesh(new THREE.TorusGeometry(1.5, 0.06, 8, 48), new THREE.MeshBasicMaterial({ color: 0x00f5ff }), 0, -0.17, 0, preview).rotation.x = Math.PI / 2;
+const previewCam = new THREE.PerspectiveCamera(40, 1, 0.1, 50);
+
+function startQueue(name) {
+  phase = 'queue';
+  const hero = createAvatar({ name, color: 0 }, false);
+  preview.add(hero.root);
+  const names = [...BOT_NAMES].sort(() => Math.random() - 0.5);
+  queue = { name, hero, t: 0, online: [], bots: [], names };
+  send({ t: 'quick', name });
+  show('wait');
+  renderWait();
+}
+
+function stopQueue() {
+  if (!queue) return;
+  preview.remove(queue.hero.root);
+  queue = null;
+}
+
+function queuePlayers() {
+  const real = queue.online.length ? queue.online : [{ name: queue.name, color: 0 }];
+  const used = real.map(p => p.color);
+  const free = COLORS.map((_, i) => i).filter(c => !used.includes(c));
+  return [...real, ...queue.bots.slice(0, MAX - real.length).map((n, i) => ({ name: n, color: free[i], bot: true }))];
+}
+
+function renderWait() {
+  const list = queuePlayers();
+  $('waitTitle').textContent = `Procurando jogadores... ${list.length}/${MAX}`;
+  $('waitSlots').replaceChildren(...Array.from({ length: MAX }, (_, i) => {
+    const p = list[i], el = document.createElement('div'), dot = document.createElement('div'), label = document.createElement('div');
+    el.className = 'ws' + (p ? ' in' : '');
+    dot.className = 'dot';
+    if (p) { dot.style.background = hex(COLORS[p.color]); el.style.borderColor = hex(COLORS[p.color]); }
+    label.textContent = p ? p.name + (p.bot ? ' 🤖' : '') : '...';
+    el.append(dot, label);
+    return el;
+  }));
+}
+
+function updateQueue(dt) {
+  queue.t += dt;
+  const left = Math.ceil(WAIT - queue.t);
+  $('waitInfo').textContent = left > 0 ? `Tempo estimado: ${left}s` : 'Preparando a arena...';
+  // sem jogadores: os bots começam a entrar, um de cada vez
+  const wanted = [4, 5.5, 7, 8.5, 10].filter(s => queue.t >= s).length;
+  if (wanted > queue.bots.length) {
+    queue.bots.push(queue.names[queue.bots.length]);
+    renderWait();
+    beep(600, 0.1, 'sine');
+  }
+  // com 2+ pessoas reais, quem inicia a partida é o servidor
+  if (queue.t >= WAIT && queue.online.length < 2) return startBotMatch();
+
+  const h = queue.hero;
+  animate(h, { x: 0, y: 0, z: 0, vx: 0, vz: CFG.SPEED, face: Math.sin(queue.t * 0.7) * 0.7, grounded: true, dashT: 0, stun: 0, inv: 0, falling: false, alive: true }, dt);
+  previewCam.aspect = camera.aspect;
+  previewCam.updateProjectionMatrix();
+  const d = Math.max(1, 0.8 / camera.aspect);
+  previewCam.position.set(0, 2.6 * d, 8.5 * d);
+  previewCam.lookAt(0, 1.2, 0);
+}
+
+/* ================= PARTIDA COM BOTS (roda no próprio aparelho) ================= */
+function startBotMatch() {
+  const list = queuePlayers().slice(0, MAX);
+  send({ t: 'leave' });
+  roster = list.map((p, i) => ({ id: i ? 'bot' + i : 'me', name: p.name, color: i ? p.color : 0 }));
+  roster.forEach((p, i) => { if (i) p.color = i; });
+  myId = 'me';
+  // 2 trampolins fora da arena, em lados opostos (posição sorteada a cada partida)
+  const base = Math.random() * Math.PI * 2;
+  const tramps = [base, base + Math.PI + (Math.random() - 0.5) * 0.8].map((a, i) =>
+    ({ id: i, x: Math.cos(a) * (BOT_R + 2.1), z: Math.sin(a) * (BOT_R + 2.1) }));
+  local = { count: 3, time: 0, state: 'countdown', ev: [], tramps, players: roster.map((p, i) => {
+    const q = { id: p.id, lives: 2, alive: true, punchCd: 0, dashCd: 0, think: 0, ai: { x: 0, z: 0 } };
+    spawn(q, i);
+    return q;
+  }) };
+  startMatch();
+  pushLocal();
+}
+
+function spawn(p, i) {
+  const a = i * Math.PI * 2 / MAX + Math.PI / 4, r = BOT_R * 0.55;
+  Object.assign(p, { x: Math.cos(a) * r, y: 0, z: Math.sin(a) * r, vx: 0, vy: 0, vz: 0, face: Math.atan2(-Math.cos(a), -Math.sin(a)),
+    grounded: true, falling: false, launch: false, stun: 0, inv: 1.5, dashT: 0, punchT: 0 });
+}
+
+function botThink(b, dt) {
+  const R = BOT_R;
+  // pulo no laser: decide uma vez por passagem e erra de vez em quando
+  const l = laser();
+  if (l) {
+    const side = a => -Math.sin(a) * b.x + Math.cos(a) * b.z;
+    const speed = 0.7 + Math.min(1, (local.time - 7) / 60);
+    const now = side(l.a), soon = side(l.a + speed * 0.25);
+    const coming = Math.abs(now) < 0.45 || now * soon < 0 || Math.abs(soon) < 0.45;
+    if (coming && !b.seen && l.on && Math.random() < 0.7) jump(b);
+    b.seen = coming;
+  }
+  const foes = local.players.filter(p => p !== b && p.alive && !p.falling);
+  if (!foes.length) return { x: 0, z: 0 };
+  const dist = p => Math.hypot(p.x - b.x, p.z - b.z);
+  // prefere quem está perto e perto da borda
+  const score = p => dist(p) - Math.hypot(p.x, p.z) * 0.4;
+  const foe = foes.reduce((a, c) => score(c) < score(a) ? c : a);
+  const d = dist(foe) || 1, edge = Math.hypot(b.x, b.z);
+  b.think -= dt;
+  if (b.think <= 0) {
+    b.think = 0.18 + Math.random() * 0.2; // tempo de reação
+    let x = (foe.x - b.x) / d + (Math.random() - 0.5) * 0.5, z = (foe.z - b.z) / d + (Math.random() - 0.5) * 0.5;
+    const danger = edge > R * 0.72;
+    if (danger) { x = -b.x / edge; z = -b.z / edge; }
+    const n = Math.hypot(x, z) || 1;
+    b.ai = { x: x / n * 0.82, z: z / n * 0.82 };
+    if (d < 2.1 && Math.random() < 0.65) { b.face = Math.atan2(foe.x - b.x, foe.z - b.z); punch(b); }
+    else if (danger && edge > R * 0.85 && Math.random() < 0.4) { b.face = Math.atan2(-b.x, -b.z); dash(b); }
+    else if (d > 3 && d < 5.5 && edge < R * 0.5 && Math.random() < 0.12) dash(b);
+  }
+  return b.ai;
+}
+
+const busy = p => !p.alive || p.falling || p.launch || p.stun > 0;
+function jump(p) { if (!busy(p) && p.grounded) { p.vy = 9; p.grounded = false; local.ev.push({ e: 'jump', id: p.id }); } }
+function dash(p) { if (!busy(p) && p.dashCd <= 0) { p.dashCd = CFG.DASH_CD; p.dashT = 0.22; local.ev.push({ e: 'dash', id: p.id }); } }
+function punch(p) {
+  if (busy(p) || p.punchCd > 0) return;
+  p.punchCd = CFG.PUNCH_CD;
+  local.ev.push({ e: 'punch', id: p.id });
+  const fx = Math.sin(p.face), fz = Math.cos(p.face);
+  for (const o of local.players) {
+    if (o === p || !o.alive || o.falling || o.inv > 0) continue;
+    const dx = o.x - p.x, dz = o.z - p.z, d = Math.hypot(dx, dz) || 1;
+    if (d > 2.2 || Math.abs(o.y - p.y) > 1.5 || (dx * fx + dz * fz) / d < 0.35) continue;
+    Object.assign(o, { vx: fx * 16, vz: fz * 16, vy: 5, grounded: false, stun: 0.45 });
+    local.ev.push({ e: 'hit', id: o.id, by: p.id, x: o.x, y: o.y + 1, z: o.z });
+  }
+}
+
+// laser giratório que aparece depois de 7s, para a partida não travar
+function laser() {
+  const t = local.time - 7;
+  return t < 0 ? null : { id: 1, type: 'spin', x: 0, z: 0, a: t * (0.7 + Math.min(1, t / 60)), len: BOT_R * 2, on: t > 2 };
+}
+const laserDist = (p, l) => Math.abs(-Math.sin(l.a) * p.x + Math.cos(l.a) * p.z);
+
+function stepLocalPlayer(p, i, move, dt) {
+  for (const k of ['punchCd', 'dashCd', 'dashT', 'stun', 'inv']) p[k] = Math.max(0, p[k] - dt);
+  if (!p.alive) return;
+  if (p.launch) {
+    // voando de volta do trampolim: mantém a trajetória
+  } else if (p.stun <= 0 && !p.falling) {
+    let x = move.x, z = move.z;
+    const n = Math.hypot(x, z);
+    if (n > 1) { x /= n; z /= n; }
+    if (n > 0.1) p.face = Math.atan2(x, z);
+    const boost = p.dashT > 0;
+    const tx = boost ? Math.sin(p.face) * CFG.SPEED * 2.6 : x * CFG.SPEED;
+    const tz = boost ? Math.cos(p.face) * CFG.SPEED * 2.6 : z * CFG.SPEED;
+    const k = Math.min(1, dt * (boost ? 30 : 12));
+    p.vx += (tx - p.vx) * k; p.vz += (tz - p.vz) * k;
+  } else {
+    p.vx *= 1 - dt * 2; p.vz *= 1 - dt * 2;
+  }
+  const lastY = p.y;
+  p.vy -= 25 * dt;
+  p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+  if (!p.launch && Math.hypot(p.x, p.z) > BOT_R) p.falling = p.falling || p.y <= 0.01;
+  // caiu em cima de um trampolim: volta para a arena e o trampolim some
+  if (p.falling && lastY > TRAMP_Y && p.y <= TRAMP_Y) {
+    const t = local.tramps.find(t => Math.hypot(p.x - t.x, p.z - t.z) < TRAMP_R + 0.4);
+    if (t) {
+      local.tramps.splice(local.tramps.indexOf(t), 1);
+      const air = 1.21, k = BOT_R * 0.6 / Math.hypot(t.x, t.z);
+      Object.assign(p, { y: TRAMP_Y, vy: 16, vx: (t.x * k - p.x) / air, vz: (t.z * k - p.z) / air,
+        falling: false, launch: true, stun: 0, dashT: 0, inv: 1.8, face: Math.atan2(-t.x, -t.z) });
+      local.ev.push({ e: 'bounce', x: t.x, y: TRAMP_Y, z: t.z });
+    }
+  }
+  if (p.launch && p.vy < 0 && p.y <= 0) p.launch = false;
+  p.grounded = !p.falling && !p.launch && p.y <= 0;
+  if (p.grounded) { p.y = 0; p.vy = 0; }
+  if (p.y < -12) {
+    // caiu no void: eliminado na hora, não importa quantas vidas tenha
+    p.lives = 0;
+    p.alive = false;
+    local.ev.push({ e: 'out', id: p.id });
+  }
+}
+
+function localStep(dt) {
+  if (local.state === 'countdown') {
+    local.count -= dt;
+    if (local.count <= 0) local.state = 'playing';
+  } else {
+    local.time += dt;
+    local.players.forEach((p, i) => {
+      let move = input;
+      if (i) move = p.alive ? botThink(p, dt) : { x: 0, z: 0 };
+      else {
+        if (pressed.jump) jump(p);
+        if (pressed.dash) dash(p);
+        if (pressed.punch) punch(p);
+      }
+      stepLocalPlayer(p, i, move, dt);
+    });
+    const alive = local.players.filter(p => p.alive);
+    // empurra quem estiver sobreposto
+    for (const a of alive) for (const b of alive) {
+      const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
+      if (a !== b && d > 0 && d < 0.95 && Math.abs(a.y - b.y) < 1.2) {
+        const k = (0.95 - d) / d / 2;
+        b.x += dx * k; b.z += dz * k; a.x -= dx * k; a.z -= dz * k;
+      }
+    }
+    const l = laser();
+    if (l && l.on) for (const p of alive) {
+      if (p.inv <= 0 && !p.falling && p.y < 0.7 && laserDist(p, l) < 0.45) {
+        Object.assign(p, { inv: 1.5, stun: 0.4, vy: 7, grounded: false });
+        local.ev.push({ e: 'zap', id: p.id, x: p.x, y: 1, z: p.z });
+        if (--p.lives <= 0) { p.alive = false; local.ev.push({ e: 'out', id: p.id }); }
+      }
+    }
+  }
+  pressed.jump = pressed.dash = pressed.punch = false;
+  pushLocal();
+  const alive = local.players.filter(p => p.alive);
+  const me = local.players[0];
+  // tempo esgotado: todos os sobreviventes vencem
+  if (local.time >= TIME_LIMIT) {
+    local.time = TIME_LIMIT;
+    return endMatch({ winnerId: null, winnerIds: alive.map(p => p.id), time: TIME_LIMIT });
+  }
+  if (alive.length <= 1 || !me.alive) {
+    // se você caiu, vence o bot com mais vidas
+    const best = [...alive].sort((a, b) => b.lives - a.lives)[0];
+    endMatch({ winnerId: best ? best.id : null, time: local.time });
+  }
+}
+
+function pushLocal() {
+  const l = laser();
+  const s = { at: performance.now(), state: local.state, count: local.count, time: local.time,
+    p: local.players.map(p => ({ ...p })), l: l ? [l] : [], ev: local.ev.splice(0) };
+  latest = s;
+  snaps.push(s);
+  if (snaps.length > 20) snaps.shift();
+  pred = { ...s.p[0] };
+  updateTramps(local.tramps);
+  for (const ev of s.ev) handleEvent(ev);
+}
+
 /* ================= MENU ================= */
 try { $('name').value = localStorage.getItem('pb_name') || ''; } catch {}
 function enter(t) {
@@ -627,16 +1104,208 @@ function enter(t) {
   if (t === 'join' && code.length !== 5) { $('menuErr').textContent = 'Digite o código de 5 caracteres.'; return; }
   send({ t, name, code });
 }
+$('playBtn').onclick = () => {
+  audio ||= new (window.AudioContext || window.webkitAudioContext)();
+  const name = $('name').value.trim() || 'Você';
+  try { localStorage.setItem('pb_name', $('name').value.trim()); } catch {}
+  startQueue(name);
+};
+$('cancel').onclick = () => { send({ t: 'leave' }); toMenu(ws?.readyState === 1 ? '' : 'Modo offline: toque em JOGAR para jogar com bots.'); };
+$('groupBtn').onclick = () => { $('menu').classList.add('group'); $('playBtn').textContent = 'COMEÇAR'; };
+$('groupBack').onclick = () => { $('menu').classList.remove('group'); $('playBtn').textContent = 'JOGAR'; };
 $('create').onclick = () => enter('create');
 $('join').onclick = () => enter('join');
 $('play').onclick = () => send({ t: 'start' });
 $('leave').onclick = () => { send({ t: 'leave' }); toMenu(); };
 $('again').onclick = () => {
   if (phase !== 'ending') return;
+  if (local) return toMenu();
   phase = 'lobby';
   clearAvatars();
   show('lobby');
 };
+
+/* ================= CONFIGURAÇÕES ================= */
+$('gear').onclick = () => {
+  audio ||= new (window.AudioContext || window.webkitAudioContext)();
+  cfgFrom = phase === 'lobby' ? 'lobby' : 'menu';
+  renderSound();
+  show('config');
+};
+function closeSettings() {
+  if (editing) stopEdit();
+  cfgFrom = null;
+}
+$('cfgBack').onclick = () => { const to = cfgFrom || 'menu'; cfgFrom = null; show(to); };
+
+function renderSound() {
+  $('soundBtn').textContent = sound.on ? '🔊 SOM: LIGADO' : '🔇 SOM: DESLIGADO';
+  $('vol').value = sound.vol;
+  $('vol').disabled = !sound.on;
+  $('volTxt').textContent = sound.vol + '%';
+}
+$('soundBtn').onclick = () => { sound.on = !sound.on; store('pb_sound', sound); renderSound(); beep(520, 0.15, 'sine'); };
+$('vol').oninput = () => { sound.vol = +$('vol').value; store('pb_sound', sound); renderSound(); };
+$('vol').onchange = () => beep(520, 0.15, 'sine');
+
+let selected = 'bPunch', drag = null;
+function select(id) {
+  selected = id;
+  for (const i of HUD_IDS) $(i).classList.toggle('sel', i === id);
+  $('size').value = Math.round((hudCfg[id]?.s || 1) * 100);
+}
+function place(id) {
+  const r = $(id).getBoundingClientRect();
+  return hudCfg[id] ||= { x: (r.left + r.width / 2) / innerWidth, y: (r.top + r.height / 2) / innerHeight, s: 1 };
+}
+$('editHud').onclick = () => {
+  editing = true;
+  show(null);
+  $('hud').classList.add('on', 'edit');
+  $('editBar').classList.add('on');
+  applyHud();
+  select(selected);
+};
+function stopEdit() {
+  editing = false;
+  drag = null;
+  hudCfg = load('pb_hud', {});
+  $('hud').classList.remove('on', 'edit');
+  $('editBar').classList.remove('on');
+  for (const i of HUD_IDS) $(i).classList.remove('sel');
+  applyHud();
+}
+$('hudSave').onclick = () => { store('pb_hud', hudCfg); stopEdit(); show('config'); };
+$('hudReset').onclick = () => { hudCfg = {}; applyHud(); select(selected); };
+$('size').oninput = () => { place(selected).s = $('size').value / 100; applyHud(); };
+for (const id of HUD_IDS) {
+  const el = $(id);
+  el.addEventListener('pointerdown', e => {
+    if (!editing) return;
+    e.preventDefault();
+    select(id);
+    const p = place(id);
+    drag = { id, pointer: e.pointerId, dx: p.x * innerWidth - e.clientX, dy: p.y * innerHeight - e.clientY };
+    el.setPointerCapture(e.pointerId);
+  });
+  el.addEventListener('pointermove', e => {
+    if (!drag || drag.id !== id || drag.pointer !== e.pointerId) return;
+    const p = place(id);
+    p.x = Math.max(0.05, Math.min(0.95, (e.clientX + drag.dx) / innerWidth));
+    p.y = Math.max(0.08, Math.min(0.92, (e.clientY + drag.dy) / innerHeight));
+    applyHud();
+  });
+  for (const ev of ['pointerup', 'pointercancel']) el.addEventListener(ev, () => { drag = null; });
+}
+applyHud();
+
+/* ================= PERFIL ================= */
+const stats = { wins: 0, kos: 0, games: 0, streak: 0, bestStreak: 0, bestKos: 0, ...load('pb_stats', {}) };
+// quem já tinha perfil mantém o XP calculado pela regra antiga
+stats.xp ??= stats.wins * 100 + stats.kos * 25 + stats.games * 10;
+const lastHits = new Map();
+let matchKos = 0, matchPunches = 0, matchDist = 0, lastPos = null;
+
+// XP por partida, com teto por item; o total nunca passa de 80
+const XP_MAX = 80;
+function matchXp(won) {
+  const parts = {
+    win: won ? 20 : 0,
+    punch: Math.min(15, matchPunches),                // 1 XP por soco
+    ko: Math.min(30, matchKos * 10),                  // 10 XP por oponente derrubado
+    walk: Math.min(15, Math.floor(matchDist / 10)),   // 1 XP a cada 10 m andados
+  };
+  parts.total = Math.min(XP_MAX, parts.win + parts.punch + parts.ko + parts.walk);
+  return parts;
+}
+// só conta o que o jogador andou: empurrão, queda e voo não valem
+function trackWalk(me) {
+  if (lastPos && me.alive && me.grounded && !me.falling && me.stun <= 0 && (input.x || input.z)) {
+    const d = Math.hypot(me.x - lastPos.x, me.z - lastPos.z);
+    if (d < 1) matchDist += d;
+  }
+  lastPos = { x: me.x, z: me.z };
+}
+
+// nocaute: adversário eliminado até 5s depois de levar um soco seu
+function trackStats(ev) {
+  if (ev.e === 'punch' && ev.id === myId) matchPunches++;
+  if (ev.e === 'hit') lastHits.set(ev.id, { by: ev.by, at: performance.now() });
+  if (ev.e !== 'out' || ev.id === myId) return;
+  const h = lastHits.get(ev.id);
+  if (h && h.by === myId && performance.now() - h.at < 5000) {
+    stats.kos++;
+    stats.bestKos = Math.max(stats.bestKos, ++matchKos);
+    lastHits.delete(ev.id);
+    store('pb_stats', stats);
+  }
+}
+function recordMatch(won) {
+  const xp = matchXp(won);
+  stats.xp += xp.total;
+  $('resultXp').textContent = `+${xp.total} XP\nVitória ${xp.win} • Socos ${xp.punch} • Nocautes ${xp.ko} • Andou ${xp.walk}`;
+  stats.games++;
+  if (won) stats.wins++;
+  stats.streak = won ? stats.streak + 1 : 0;
+  stats.bestStreak = Math.max(stats.bestStreak, stats.streak);
+  store('pb_stats', stats);
+}
+const MAX_LEVEL = 3; // sem recompensas por enquanto
+function renderProfile() {
+  const xp = stats.xp;
+  const level = Math.min(MAX_LEVEL, Math.floor(xp / 300) + 1);
+  const maxed = level === MAX_LEVEL;
+  $('pName').textContent = $('name').value.trim() || 'Você';
+  $('pLevelN').textContent = level;
+  $('pRank').textContent = '⭐ ' + ['Novato', 'Lutador', 'Brigão'][level - 1];
+  $('pBar').style.width = (maxed ? 100 : (xp % 300) / 3) + '%';
+  $('pXp').textContent = maxed ? 'Nível máximo por enquanto' : `${xp % 300} / 300 XP para o nível ${level + 1}`;
+  $('sWins').textContent = stats.wins;
+  $('sKos').textContent = stats.kos;
+  $('sGames').textContent = stats.games;
+  $('sRate').textContent = (stats.games ? Math.round(stats.wins / stats.games * 100) : 0) + '%';
+  $('sStreak').textContent = stats.bestStreak;
+  $('sBest').textContent = stats.bestKos;
+}
+$('profileBtn').onclick = () => { cfgFrom = 'menu'; renderProfile(); show('profile'); };
+$('profileBack').onclick = () => { cfgFrom = null; show('menu'); };
+
+/* ================= BONECO DO MENU ================= */
+const heroRenderer = new THREE.WebGLRenderer({ canvas: $('hero'), antialias: true, alpha: true });
+heroRenderer.setPixelRatio(Math.min(devicePixelRatio, 1.6));
+const heroScene = new THREE.Scene();
+heroScene.add(new THREE.HemisphereLight(0xffffff, 0x40205a, 1.8));
+const heroLight = new THREE.DirectionalLight(0xffffff, 1.5);
+heroLight.position.set(3, 5, 6);
+heroScene.add(heroLight);
+const menuHero = createAvatar({ name: '', color: 0 }, false);
+menuHero.root.children.forEach(o => { if (o.isSprite) o.visible = false; });
+heroScene.add(menuHero.root);
+mesh(new THREE.CylinderGeometry(1, 0.85, 0.22, 36), mat(0x3b2a7a), 0, -0.2, 0, heroScene);
+mesh(new THREE.TorusGeometry(1, 0.05, 8, 48), new THREE.MeshBasicMaterial({ color: 0x00f5ff }), 0, -0.09, 0, heroScene).rotation.x = Math.PI / 2;
+const heroCam = new THREE.PerspectiveCamera(35, 1, 0.1, 50);
+let heroT = 0, heroW = 0, heroH = 0;
+
+function updateMenuHero(dt) {
+  const el = $('hero'), w = el.clientWidth, h = el.clientHeight;
+  if (!w || !h) return; // menu escondido
+  if (w !== heroW || h !== heroH) {
+    heroW = w; heroH = h;
+    heroRenderer.setSize(w, h, false);
+    heroCam.aspect = w / h;
+    heroCam.updateProjectionMatrix();
+    const d = Math.max(1, 0.8 / heroCam.aspect);
+    heroCam.position.set(0, 1.9, 6.2 * d);
+    heroCam.lookAt(0, 1.05, 0);
+  }
+  const before = heroT;
+  heroT += dt;
+  // dá um soco de vez em quando
+  if (Math.floor(before / 3) !== Math.floor(heroT / 3)) { menuHero.hand ^= 1; menuHero.punchAnim = 0.32; }
+  animate(menuHero, { x: 0, y: 0, z: 0, vx: 0, vz: 0, face: 0.35 + Math.sin(heroT * 0.8) * 0.35, grounded: true, dashT: 0, stun: 0, inv: 0, falling: false, alive: true }, dt);
+  menuHero.root.position.y = Math.abs(Math.sin(heroT * 2.5)) * 0.07;
+  heroRenderer.render(heroScene, heroCam);
+}
 
 /* ================= LOOP PRINCIPAL ================= */
 const clock = s => String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(Math.floor(s % 60)).padStart(2, '0');
@@ -667,7 +1336,10 @@ function frame(now) {
   if (latest && (phase === 'game' || phase === 'ending')) {
     if (phase === 'game') {
       accumulator += dt;
-      while (accumulator >= 1 / CFG.TICK) { fixedStep(); accumulator -= 1 / CFG.TICK; }
+      while (accumulator >= 1 / CFG.TICK && phase === 'game') {
+        if (local) localStep(1 / CFG.TICK); else fixedStep();
+        accumulator -= 1 / CFG.TICK;
+      }
     }
     const view = interpolated();
     let me = null;
@@ -680,12 +1352,20 @@ function frame(now) {
     }
     updateLasers(view.lasers);
     updateHud(me);
+    if (me && phase === 'game') trackWalk(me);
     if (me && me.alive) { focusX = me.x * 0.45; focusZ = me.z * 0.45; }
   }
 
+  if (phase === 'queue') {
+    updateQueue(dt);
+    if (phase === 'queue') return renderer.render(preview, previewCam);
+  }
+
   updateParticles(dt);
+  updatePows(dt);
+  if (phase === 'menu') updateMenuHero(dt);
   // câmera se afasta em telas estreitas (celular em pé)
-  const zoom = Math.max(1, 1.45 / camera.aspect);
+  const zoom = Math.max(1, 1.45 / camera.aspect) * (local ? 1.15 : 1);
   camTarget.lerp(new THREE.Vector3(focusX, 0, focusZ), Math.min(1, dt * 4));
   shake = Math.max(0, shake - dt * 1.5);
   const j = () => (Math.random() - 0.5) * shake;
