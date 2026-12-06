@@ -32,6 +32,7 @@ const CFG = {
   COUNTDOWN: 3
 };
 const MAX_PLAYERS = 4;
+const MAP_COUNT = 3;   // 0 Skybound Passage, 1 Ice World, 2 Space World
 const DT = 1 / CFG.TICK;
 
 /* ================= MOVIMENTO =================
@@ -193,6 +194,8 @@ class Room {
     this.countdown = 0;
     this.nextLaser = 0;
     this.laserId = 1;
+    this.map = 0;            // mapa escolhido pelo líder
+    this.picking = false;    // líder está na tela de seleção
   }
 
   broadcast(msg) {
@@ -202,7 +205,7 @@ class Room {
 
   sendLobby() {
     this.broadcast({
-      t: 'lobby', code: this.code, hostId: this.hostId, state: this.state,
+      t: 'lobby', code: this.code, hostId: this.hostId, state: this.state, map: this.map, picking: this.picking,
       players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, color: p.color }))
     });
   }
@@ -220,7 +223,7 @@ class Room {
   remove(id) {
     this.players.delete(id);
     if (!this.players.size) { rooms.delete(this.code); return; }
-    if (this.hostId === id) this.hostId = this.players.keys().next().value;
+    if (this.hostId === id) { this.hostId = this.players.keys().next().value; this.picking = false; }
     this.sendLobby();
     this.checkEnd();
   }
@@ -238,6 +241,7 @@ class Room {
   }
 
   start() {
+    this.picking = false;
     this.state = 'countdown';
     this.countdown = CFG.COUNTDOWN;
     this.time = 0;
@@ -249,7 +253,7 @@ class Room {
     const slots = this.players.size === 2 ? [0, 2] : [0, 1, 2, 3];
     for (const p of this.players.values()) this.resetPlayer(p, slots[i++]);
     this.sendLobby();
-    this.broadcast({ t: 'start' });
+    this.broadcast({ t: 'start', map: this.map }); // todos recebem o mesmo mapa
   }
 
   alivePlayers() { return [...this.players.values()].filter(p => p.alive); }
@@ -529,6 +533,12 @@ wss.on('connection', ws => {
       return;
     } else if (m.t === 'leave') {
       leave();
+    } else if (m.t === 'map') {
+      // só o líder escolhe o mapa; os outros recebem a escolha pelo lobby
+      if (me.id === room.hostId && (room.state === 'lobby' || room.state === 'ended') &&
+          Number.isInteger(m.map) && m.map >= 0 && m.map < MAP_COUNT) { room.map = m.map; room.sendLobby(); }
+    } else if (m.t === 'pick') {
+      if (me.id === room.hostId && (room.state === 'lobby' || room.state === 'ended')) { room.picking = !!m.on; room.sendLobby(); }
     } else if (m.t === 'start') {
       if (me.id === room.hostId && room.players.size >= 2 &&
           (room.state === 'lobby' || room.state === 'ended')) room.start();
