@@ -25,6 +25,8 @@ const CFG = {
   PUNCH_ACTIVE: 0.14,
   PUNCH_RANGE: 2.3,
   PUNCH_ARC: 0.45,       // cosseno do meio-ângulo (~63°)
+  PCT_GAIN: 20,
+  LASER_PCT: 45,
   PUNCH_FORCE: 19,
   PUNCH_LIFT: 5,
   LASER_FORCE: 16,
@@ -108,40 +110,15 @@ const rand = (a, b) => a + Math.random() * (b - a);
 function createLaser(id, elapsed) {
   const speedMul = Math.min(2.4, 1 + elapsed / 60);
   const R = CFG.ARENA_R;
-  const r = Math.random();
-  const l = { id, age: 0, warn: Math.max(0.55, 1.0 - elapsed / 200), y0: 0.2, y1: 0.7, spin: 0, vx: 0, vz: 0 };
-
-  if (r < 0.45) {           // varredura: barra baixa que cruza a arena
-    const dir = rand(0, Math.PI * 2);
-    const speed = rand(5.5, 7) * speedMul;
-    l.type = 'sweep';
-    l.cx = -Math.cos(dir) * (R + 1); l.cz = -Math.sin(dir) * (R + 1);
-    l.vx = Math.cos(dir) * speed + rand(-1, 1); l.vz = Math.sin(dir) * speed + rand(-1, 1);
-    l.ang = dir + Math.PI / 2 + rand(-0.35, 0.35);
-    l.spin = rand(-0.2, 0.2);
-    l.len = R * 2;
-    l.life = (2 * R + 3) / speed + l.warn;
-  } else if (r < 0.72) {    // giratório
-    l.type = 'spin';
-    const a = rand(0, Math.PI * 2), d = rand(0, R * 0.45);
-    l.cx = Math.cos(a) * d; l.cz = Math.sin(a) * d;
-    l.ang = rand(0, Math.PI);
-    l.spin = (Math.random() < 0.5 ? -1 : 1) * rand(0.9, 1.4) * speedMul;
-    l.len = rand(10, 15);
-    l.life = rand(3.5, 5.5);
-  } else {                  // poste alto: curto, ricocheteia pela arena
-    l.type = 'wall';
-    const a = rand(0, Math.PI * 2);
-    l.cx = Math.cos(a) * R * 0.8; l.cz = Math.sin(a) * R * 0.8;
-    const dir = a + Math.PI + rand(-0.9, 0.9);
-    const speed = rand(4.5, 6) * speedMul;
-    l.vx = Math.cos(dir) * speed; l.vz = Math.sin(dir) * speed;
-    l.ang = rand(0, Math.PI);
-    l.spin = rand(-1.2, 1.2);
-    l.len = rand(3, 4.5);
-    l.y0 = 0.2; l.y1 = 3.4;
-    l.life = rand(3.5, 5);
-  }
+  // todo laser é uma faixa no chão: nasce num lado da arena e cruza em linha reta até o outro
+  const l = { id, age: 0, warn: Math.max(0.55, 1.0 - elapsed / 200), y0: 0.2, y1: 0.7, spin: 0, type: 'sweep' };
+  const dir = rand(0, Math.PI * 2);
+  const speed = rand(5.5, 7) * speedMul;
+  l.cx = -Math.cos(dir) * (R + 1); l.cz = -Math.sin(dir) * (R + 1);
+  l.vx = Math.cos(dir) * speed; l.vz = Math.sin(dir) * speed;
+  l.ang = dir + Math.PI / 2;
+  l.len = R * 2.6;
+  l.life = (2 * R + 3) / speed + l.warn;
   return l;
 }
 
@@ -234,7 +211,7 @@ class Room {
     Object.assign(p, {
       x: Math.cos(a) * 6, y: 0, z: Math.sin(a) * 6, vx: 0, vy: 0, vz: 0,
       face: Math.atan2(-Math.cos(a), -Math.sin(a)), grounded: true,
-      alive: true, falling: false, lives: CFG.LASER_LIVES,
+      alive: true, falling: false, lives: CFG.LASER_LIVES, pct: 0, ko: false,
       punchCd: 0, dashCd: 0, dashT: 0, stun: 0, inv: 0, punchT: 0,
       punchHit: new Set(), wantJump: false, wantDash: false, wantPunch: false
     });
@@ -261,7 +238,7 @@ class Room {
 
   eliminate(p, cause) {
     if (!p.alive) return;
-    p.alive = false;
+    p.alive = false; p.pct = 0;
     this.events.push({ e: 'out', id: p.id, cause });
   }
 
@@ -315,14 +292,32 @@ class Room {
       if (!a.alive || a.stun > 0 || a.punchT <= 0 || a.punchT > CFG.PUNCH_ACTIVE) continue;
       const fx = Math.sin(a.face), fz = Math.cos(a.face);
       for (const b of all) {
-        if (a === b || !b.alive || b.falling || a.punchHit.has(b.id)) continue;
+        if (a === b || !b.alive || b.falling || b.ko || a.punchHit.has(b.id)) continue;
         const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
         if (d > CFG.PUNCH_RANGE || Math.abs(b.y - a.y) > 1.5) continue;
         if (d > 0.001 && (dx * fx + dz * fz) / d < CFG.PUNCH_ARC) continue;
         a.punchHit.add(b.id);
-        b.vx = fx * CFG.PUNCH_FORCE; b.vz = fz * CFG.PUNCH_FORCE; b.vy = CFG.PUNCH_LIFT;
-        b.stun = 0.55; b.dashT = 0; b.grounded = false;
-        this.events.push({ e: 'hit', id: b.id, by: a.id, x: b.x, y: b.y + 1, z: b.z });
+        // impacto: cada soco soma %; quanto maior a %, mais longe voa. Com 100%, o próximo soco é nocaute
+        const ko = b.pct >= 100;
+        b.pct = Math.min(100, b.pct + CFG.PCT_GAIN);
+        if (!ko) {
+          const k = b.pct;
+          b.vx = fx * (12 + k * 0.13); b.vz = fz * (12 + k * 0.13); b.vy = 5 + k * 0.03;
+          b.stun = 0.45 + k * 0.003;
+        } else {
+          const r = Math.hypot(b.x, b.z) || 1, w = Math.min(1, r / (CFG.ARENA_R * 0.5)) * 1.2;
+          let ux = fx + b.x / r * w, uz = fz + b.z / r * w;
+          const nn = Math.hypot(ux, uz) || 1; ux /= nn; uz /= nn;
+          const bb = b.x * ux + b.z * uz, cc = b.x * b.x + b.z * b.z - CFG.ARENA_R * CFG.ARENA_R;
+          const toEdge = -bb + Math.sqrt(Math.max(0, bb * bb - cc));
+          // voa muito alto e longe: cai bem além da borda e não consegue mais voltar (sem controle)
+          const vy = 26, T = 2 * vy / CFG.GRAVITY;
+          const drag = (1 - Math.exp(-0.5 * T)) / (0.5 * T);   // perda de velocidade no ar
+          const sp = Math.max(24, (toEdge + 16) / (T * drag));
+          b.vx = ux * sp; b.vz = uz * sp; b.vy = vy; b.stun = 99; b.ko = true;
+        }
+        b.dashT = 0; b.grounded = false;
+        this.events.push({ e: 'hit', id: b.id, by: a.id, x: b.x, y: b.y + 1, z: b.z, pct: b.pct, ko: ko || undefined });
       }
     }
 
@@ -356,14 +351,15 @@ class Room {
       if (p.inv <= 0 && !p.falling) {
         const l = this.lasers.find(l => laserHits(l, p));
         if (l) {
-          p.lives--;
-          p.inv = 1.4; p.stun = 0.7; p.dashT = 0; p.punchT = 0;
+          // laser só empurra e soma %; quem derruba é a queda da arena
+          p.pct = Math.min(100, p.pct + CFG.LASER_PCT);
+          p.inv = 1.0; p.stun = 0.5; p.dashT = 0; p.punchT = 0;
           // joga o jogador para longe do feixe
           let nx = -Math.sin(l.ang), nz = Math.cos(l.ang);
           if ((p.x - l.cx) * nx + (p.z - l.cz) * nz < 0) { nx = -nx; nz = -nz; }
-          p.vx = nx * CFG.LASER_FORCE; p.vz = nz * CFG.LASER_FORCE; p.vy = 7; p.grounded = false;
+          const f = CFG.LASER_FORCE * (0.6 + p.pct * 0.006);
+          p.vx = nx * f; p.vz = nz * f; p.vy = 5; p.grounded = false;
           this.events.push({ e: 'zap', id: p.id, x: p.x, y: p.y + 0.8, z: p.z });
-          if (p.lives <= 0) this.eliminate(p, 'laser');
         }
       }
       if (p.y < CFG.FALL_Y) this.eliminate(p, 'fall');
@@ -376,7 +372,7 @@ class Room {
       t: 's', state: this.state, time: n(this.time), count: n(Math.max(0, this.countdown)),
       p: [...this.players.values()].map(p => ({
         id: p.id, x: n(p.x), y: n(p.y), z: n(p.z), vx: n(p.vx), vy: n(p.vy), vz: n(p.vz),
-        face: n(p.face), grounded: p.grounded, alive: p.alive, falling: p.falling, lives: p.lives,
+        face: n(p.face), grounded: p.grounded, alive: p.alive, falling: p.falling, lives: p.lives, pct: p.pct, ko: p.ko || undefined,
         punchCd: n(p.punchCd), dashCd: n(p.dashCd), dashT: n(p.dashT), stun: n(p.stun),
         inv: n(p.inv), punchT: n(p.punchT), seq: p.seq
       })),
@@ -431,7 +427,9 @@ function makeIcon(size) {
     chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
-const icons = { '/icon-192.png': makeIcon(192), '/icon-512.png': makeIcon(512) };
+// se existirem icon-192.png / icon-512.png ao lado do server.js, eles são a logo; senão usa a gerada
+const loadIcon = n => { try { return fs.readFileSync(path.join(__dirname, 'icon-' + n + '.png')); } catch { return makeIcon(n); } };
+const icons = { '/icon-192.png': loadIcon(192), '/icon-512.png': loadIcon(512) };
 
 const MANIFEST = JSON.stringify({
   id: '/', name: 'PUSH BATTLE', short_name: 'PUSH BATTLE',
