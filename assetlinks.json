@@ -3,6 +3,6 @@
       "target": {
         "namespace": "android_app",
         "package_name": "com.onrender.laser7.twa",
-        "sha256_cert_fingerprints": ["F7:12:4E:D9:55:47:30:AE:9A:3F:34:7B:02:42:36:96:6F:BD:24:A5:2C:D0:07:F5:A1:5F:7B:56:DA:B8:78:19"]
+        "sha256_cert_fingerprints": ["B6:3D:80:FE:0F:D2:28:1B:CE:BF:95:95:58:6D:A7:B4:F5:9A:EB:DC:71:1D:4C:32:21:30:18:35:05:A3:C1:16"]
       }
     }]
