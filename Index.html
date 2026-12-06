@@ -123,6 +123,15 @@
   .mcard.sel .mbadge { display:block; }
   #mapsRow { flex:none; display:flex; gap:10px; width:min(420px,100%); }
   #mapsRow .btn { width:auto; flex:1; }
+  #update { z-index:30; gap:14px; background:radial-gradient(circle at 50% 0%, #3d2790, #120a2e 75%); }
+  #update h1 { font-size:clamp(26px,7vw,44px); }
+  #updText { text-align:center; opacity:.9; max-width:320px; font-weight:700; }
+  #updBarWrap { display:none; width:min(320px,100%); }
+  #updTrack { height:24px; border-radius:14px; background:rgba(0,0,0,.5); border:3px solid rgba(255,255,255,.25); overflow:hidden; }
+  #updFill { height:100%; width:0; border-radius:10px; background:linear-gradient(#fff27a,#ffd21f 55%,#f59b14); box-shadow:0 0 14px rgba(255,210,31,.85); }
+  #updPct { margin-top:8px; text-align:center; font-weight:900; color:#ffe14d; }
+  #update.busy #updBtn { display:none; }
+  #update.busy #updBarWrap { display:block; }
 </style>
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
@@ -176,6 +185,16 @@
   <div id="mapsRow">
     <button class="btn ghost" id="mapBack">VOLTAR</button>
     <button class="btn play" id="mapConfirm">CONFIRMAR</button>
+  </div>
+</div>
+
+<div id="update" class="screen">
+  <h1>NOVA ATUALIZAÇÃO!</h1>
+  <div id="updText">Uma nova versão do PUSH BATTLE está disponível. Atualize para continuar jogando.</div>
+  <button class="btn play" id="updBtn">ATUALIZAR</button>
+  <div id="updBarWrap">
+    <div id="updTrack"><div id="updFill"></div></div>
+    <div id="updPct">0%</div>
   </div>
 </div>
 
@@ -1031,13 +1050,14 @@ function toMenu(msg) {
   $('hud').classList.remove('on');
   $('menuErr').textContent = msg || '';
   show('menu');
+  maybeShowUpdate();
 }
 
 function connect() {
   // sem servidor (arquivo aberto sozinho): só existe a partida com bots
   if (!window.CFG || !location.host) { $('menuErr').textContent = 'Modo offline: toque em JOGAR para jogar com bots.'; return; }
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
-  ws.onopen = () => { $('menuErr').textContent = ''; send({ t: 'ping', ts: performance.now() }); };
+  ws.onopen = () => { $('menuErr').textContent = ''; send({ t: 'ping', ts: performance.now() }); checkUpdate(); };
   ws.onclose = () => {
     if (phase !== 'queue' && !local && !(phase === 'menu' && cfgFrom)) toMenu('Sem conexão. Reconectando...');
     setTimeout(connect, 2000);
@@ -1647,6 +1667,69 @@ $('mapConfirm').onclick = () => {
     startQueue($('name').value.trim() || 'Você');
   } else if (mapMode === 'host') {
     send({ t: 'start' }); // o servidor manda o mesmo mapa para todos
+  }
+};
+
+/* ================= ATUALIZAÇÃO DO JOGO ================= */
+// o servidor grava a versão no HTML; se a versão publicada for outra, pede para atualizar
+const MY_VERSION = document.querySelector('meta[name="pb-version"]')?.content || null;
+let updateReady = false, updating = false;
+async function checkUpdate() {
+  if (!MY_VERSION || updateReady) return;
+  try {
+    const j = await (await fetch('/version.json', { cache: 'no-store' })).json();
+    if (j.v && j.v !== MY_VERSION) { updateReady = true; maybeShowUpdate(); }
+  } catch {}
+}
+// nunca interrompe fila ou partida: a tela aparece quando o jogador estiver no menu
+function maybeShowUpdate() {
+  if (updateReady && phase === 'menu') $('update').classList.add('on');
+}
+setInterval(checkUpdate, 30000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
+
+$('updBtn').onclick = async () => {
+  if (updating) return;
+  updating = true;
+  $('update').classList.add('busy');
+  $('updText').textContent = 'Baixando a nova versão...';
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  let target = 0, shown = 0;
+  const timer = setInterval(() => {
+    shown = Math.min(target, shown + (target - shown) * 0.12 + 0.2);
+    $('updFill').style.width = shown + '%';
+    $('updPct').textContent = Math.round(shown) + '%';
+  }, 40);
+  const t0 = performance.now();
+  try {
+    target = 15;
+    if ('serviceWorker' in navigator) for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
+    if (window.caches) for (const k of await caches.keys()) await caches.delete(k);
+    target = 35;
+    const res = await fetch('/?v=' + Date.now(), { cache: 'reload' });
+    if (!res.ok) throw new Error('http');
+    const total = +res.headers.get('Content-Length') || 0, reader = res.body.getReader();
+    let got = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      got += value.length;
+      if (total) target = 35 + Math.min(1, got / total) * 50;
+    }
+    target = 85;
+    await fetch('/shared.js', { cache: 'reload' });
+    target = 95;
+    await wait(Math.max(0, 1600 - (performance.now() - t0)));
+    target = 100;
+    while (shown < 99.5) await wait(40);
+    $('updText').textContent = 'Pronto! Abrindo o jogo...';
+    await wait(350);
+    location.reload();
+  } catch {
+    clearInterval(timer);
+    updating = false;
+    $('update').classList.remove('busy');
+    $('updText').textContent = 'Não foi possível atualizar. Verifique a internet e tente de novo.';
   }
 };
 

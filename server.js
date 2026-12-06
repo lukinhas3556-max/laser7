@@ -3,6 +3,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 
 /* ================= CONFIGURAÇÃO ================= */
@@ -466,6 +467,23 @@ function servePwa(url, res) {
 const shared = () =>
   `window.CFG=${JSON.stringify(CFG)};\n${stepPlayer}\n${doJump}\n${doDash}\n`;
 
+/* ================= VERSÃO DO JOGO =================
+   A versão é calculada a partir dos próprios arquivos (Index.html + server.js).
+   Sempre que você publicar uma mudança, ela muda sozinha e o jogo avisa os jogadores. */
+let build = { key: '', v: '', html: null };
+function currentBuild() {
+  const file = ['Index.html', 'index.html', 'public/Index.html', 'public/index.html']
+    .map(f => path.join(__dirname, f)).find(f => fs.existsSync(f));
+  if (!file) return null;
+  const key = fs.statSync(file).mtimeMs + ':' + fs.statSync(__filename).mtimeMs;
+  if (build.key !== key) {
+    const html = fs.readFileSync(file, 'utf8');
+    const v = crypto.createHash('sha1').update(html).update(fs.readFileSync(__filename)).digest('hex').slice(0, 10);
+    build = { key, v, html: Buffer.from(html.replace('</head>', `<meta name="pb-version" content="${v}">\n</head>`)) };
+  }
+  return build;
+}
+
 const server = http.createServer((req, res) => {
   const url = req.url.split('?')[0];
   if (servePwa(url, res)) return;
@@ -475,12 +493,16 @@ const server = http.createServer((req, res) => {
   }
   if (url === '/' || url.toLowerCase() === '/index.html') {
     // aceita Index.html ou index.html (na mesma pasta ou em /public)
-    const file = ['Index.html', 'index.html', 'public/Index.html', 'public/index.html']
-      .map(f => path.join(__dirname, f)).find(f => fs.existsSync(f));
-    if (file) {
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-      return fs.createReadStream(file).pipe(res);
+    const b = currentBuild();
+    if (b) {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': b.html.length });
+      return res.end(b.html);
     }
+  }
+  if (url === '/version.json') {
+    const b = currentBuild();
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify({ v: b ? b.v : null }));
   }
   res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
   res.end('Não encontrado');
