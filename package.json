@@ -1,15 +1,9 @@
 {
-  "name": "push-battle",
+  "name": "push-fight-server",
   "version": "1.0.0",
-  "description": "PUSH BATTLE - jogo multiplayer 3D de empurrar adversários",
+  "description": "Servidor de matchmaking e salas do Push Fight",
   "main": "server.js",
-  "scripts": {
-    "start": "node server.js"
-  },
-  "dependencies": {
-    "ws": "^8.18.0"
-  },
-  "engines": {
-    "node": ">=18"
-  }
+  "scripts": { "start": "node server.js" },
+  "dependencies": { "ws": "^8.18.0" },
+  "engines": { "node": ">=18" }
 }
