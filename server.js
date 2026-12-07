@@ -1,4 +1,4 @@
-// PUSH BATTLE - servidor autoritativo (salas, física, combate e lasers)
+// PUSH FIGHT - servidor autoritativo (salas, física, combate e lasers)
 'use strict';
 const http = require('http');
 const fs = require('fs');
@@ -432,7 +432,7 @@ const loadIcon = n => { try { return fs.readFileSync(path.join(__dirname, 'icon-
 const icons = { '/icon-192.png': loadIcon(192), '/icon-512.png': loadIcon(512) };
 
 const MANIFEST = JSON.stringify({
-  id: '/', name: 'PUSH BATTLE', short_name: 'PUSH BATTLE',
+  id: '/', name: 'PUSH FIGHT', short_name: 'PUSH FIGHT',
   description: 'Jogo multiplayer 3D: empurre os adversários para fora da arena.',
   lang: 'pt-BR', start_url: '/', scope: '/',
   display: 'fullscreen', orientation: 'landscape',
@@ -636,7 +636,7 @@ function startLoops() {
 if (require.main === module) {
   const PORT = process.env.PORT || 3000;
   startLoops();
-  server.listen(PORT, () => console.log(`PUSH BATTLE rodando em http://localhost:${PORT}`));
+  server.listen(PORT, () => console.log(`PUSH FIGHT rodando em http://localhost:${PORT}`));
 }
 
 module.exports = { CFG, Room, rooms, server, startLoops, createLaser, laserHits };
