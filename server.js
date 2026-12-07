@@ -150,7 +150,7 @@ let nextId = 1;
 function makeCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let code;
-  do { code = Array.from({ length: 5 }, () => chars[Math.random() * chars.length | 0]).join(''); }
+  do { code = Array.from({ length: 5 }, () => chars[crypto.randomInt(chars.length)]).join(''); }
   while (rooms.has(code));
   return code;
 }
@@ -509,7 +509,34 @@ const server = http.createServer((req, res) => {
 /* ================= WEBSOCKET ================= */
 const wss = new WebSocketServer({ server, maxPayload: 2048 });
 
-wss.on('connection', ws => {
+/* ================= SEGURANÇA ================= */
+// O servidor é quem manda: posição, pulo, dash, soco e recarga são calculados aqui,
+// então um cliente adulterado não consegue andar mais rápido nem socar sem esperar.
+// Estas travas protegem contra spam/flood, adivinhar códigos de sala e nomes maliciosos.
+const MAX_CONN_PER_IP = 12, MAX_ROOMS = 400;
+const ipConns = new Map(), ipEvents = new Map();
+const clientIp = req => String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '?').split(',')[0].trim();
+function allow(ip, kind, max, windowMs) {
+  const k = ip + ':' + kind, now = Date.now();
+  const a = (ipEvents.get(k) || []).filter(t => now - t < windowMs);
+  if (a.length >= max) { ipEvents.set(k, a); return false; }
+  a.push(now); ipEvents.set(k, a); return true;
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, a] of ipEvents) if (!a.length || now - a[a.length - 1] > 120000) ipEvents.delete(k);
+}, 60000).unref();
+const cleanName = v => [...String(v ?? '').normalize('NFC')
+  .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069<>&"'`\\]/g, '')
+  .replace(/\s+/g, ' ').trim()].slice(0, 12).join('') || 'Jogador';
+
+wss.on('connection', (ws, req) => {
+  const ip = clientIp(req);
+  const open = ipConns.get(ip) || 0;
+  if (open >= MAX_CONN_PER_IP) return ws.close(1013, 'muitas conexões');
+  ipConns.set(ip, open + 1);
+  ws.on('close', () => { const n = (ipConns.get(ip) || 1) - 1; n > 0 ? ipConns.set(ip, n) : ipConns.delete(ip); });
+  let tokens = 150, lastTok = Date.now(), strikes = 0;   // limite de mensagens por segundo
   let room = null, me = null;
   ws.isAlive = true;
   ws.on('pong', () => { ws.isAlive = true; });
@@ -528,18 +555,24 @@ wss.on('connection', ws => {
   };
 
   ws.on('message', raw => {
+    const nowT = Date.now();
+    tokens = Math.min(150, tokens + (nowT - lastTok) * 0.1); lastTok = nowT;   // 100 msgs/s
+    if (tokens < 1) { if (++strikes > 300) ws.terminate(); return; }
+    tokens--;
     let m;
     try { m = JSON.parse(raw); } catch { return; }
-    if (!m || typeof m !== 'object') return;
-    const name = String(m.name || '').trim().slice(0, 12) || 'Jogador';
+    if (!m || typeof m !== 'object' || typeof m.t !== 'string') return;
+    const name = cleanName(m.name);
 
     if (m.t === 'create') {
+      if (rooms.size >= MAX_ROOMS || !allow(ip, 'create', 6, 60000)) return send(ws, { t: 'error', msg: 'Muitas salas criadas. Espere um pouco.' });
       leave();
       const code = makeCode();
       const r = new Room(code);
       rooms.set(code, r);
       join(r, name);
     } else if (m.t === 'join') {
+      if (!allow(ip, 'join', 30, 60000)) return send(ws, { t: 'error', msg: 'Muitas tentativas. Espere um pouco.' });
       leave();
       const r = rooms.get(String(m.code || '').trim().toUpperCase());
       if (!r) return send(ws, { t: 'error', msg: 'Sala não encontrada.' });
