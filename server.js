@@ -231,7 +231,7 @@ const APP_VER = (() => { try { const h = crypto.createHash("md5"); h.update(fs.r
 const server = http.createServer((req, res) => {
   let f = decodeURIComponent((req.url || "/").split("?")[0]);
   if (f === "/.well-known/assetlinks.json") { // verificação do APK (TWA) — remove a barra de endereço
-    const pkg = process.env.APP_PACKAGE, sha = process.env.APP_SHA256;
+    const pkg = process.env.APP_PACKAGE || "com.onrender.laser7.twa", sha = process.env.APP_SHA256 || "B6:3D:80:FE:0F:D2:28:1B:CE:BF:95:95:58:6D:A7:B4:F5:9A:EB:DC:71:1D:4C:32:21:30:18:35:05:A3:C1:16";
     let body = null;
     if (pkg && sha) body = JSON.stringify([{ relation: ["delegate_permission/common.handle_all_urls"], target: { namespace: "android_app", package_name: pkg, sha256_cert_fingerprints: sha.split(",").map(x => x.trim()).filter(Boolean) } }]);
     else { try { body = fs.readFileSync(path.join(__dirname, ".well-known", "assetlinks.json")); } catch { } }
