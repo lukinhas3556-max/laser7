@@ -230,6 +230,15 @@ function onMsg(p, msg) {
 const APP_VER = (() => { try { const h = crypto.createHash("md5"); h.update(fs.readFileSync(path.join(__dirname, "index.html"))); h.update(fs.readFileSync(__filename)); return h.digest("hex").slice(0, 10); } catch { return "0"; } })();
 const server = http.createServer((req, res) => {
   let f = decodeURIComponent((req.url || "/").split("?")[0]);
+  if (f === "/.well-known/assetlinks.json") { // verificação do APK (TWA) — remove a barra de endereço
+    const pkg = process.env.APP_PACKAGE, sha = process.env.APP_SHA256;
+    let body = null;
+    if (pkg && sha) body = JSON.stringify([{ relation: ["delegate_permission/common.handle_all_urls"], target: { namespace: "android_app", package_name: pkg, sha256_cert_fingerprints: sha.split(",").map(x => x.trim()).filter(Boolean) } }]);
+    else { try { body = fs.readFileSync(path.join(__dirname, ".well-known", "assetlinks.json")); } catch { } }
+    if (!body) { res.writeHead(404); return res.end("not found"); }
+    res.writeHead(200, { "content-type": "application/json", "access-control-allow-origin": "*" });
+    return res.end(body);
+  }
   if (f === "/health") { res.writeHead(200, { "content-type": "text/plain" }); return res.end("ok " + players.size); }
   if (f === "/" || f === "") f = "/index.html";
   const fp = path.join(__dirname, path.normalize(f).replace(/^(\.\.[\/\\])+/, ""));
