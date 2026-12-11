@@ -69,6 +69,33 @@ let nextId = 1;
 const CODE_CH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const mkCode = () => { let c; do { c = Array.from({ length: 5 }, () => CODE_CH[Math.random() * CODE_CH.length | 0]).join(""); } while (parties.has(c)); return c; };
 
+const CAPS = [8, 2, 4];
+const RANK_FILE = path.join(__dirname, "rank.json");
+let RANK = {};
+try { RANK = JSON.parse(fs.readFileSync(RANK_FILE, "utf8")) || {}; } catch {}
+let rankT = null;
+function rankSave() { if (rankT) return; rankT = setTimeout(() => { rankT = null; fs.writeFile(RANK_FILE, JSON.stringify(RANK), () => {}); }, 5000); }
+function award(p, d) {
+  if (!p || !d) return;
+  const old = p.pts | 0; p.pts = Math.max(0, old + d);
+  send(p, { t: "pts", d: p.pts - old, v: p.pts });
+  RANK[p.tok] = { n: p.pf.n, pts: p.pts, pf: p.pf }; rankSave();
+}
+function rankMsg(p) {
+  const all = Object.entries(RANK).filter(([, v]) => v.pts > 0).sort((a, b) => b[1].pts - a[1].pts);
+  const pos = all.findIndex(([k]) => k === p.tok) + 1;
+  return { t: "rank", top: all.slice(0, 20).map(([k, v]) => ({ n: v.n, pts: v.pts, pf: v.pf, me: k === p.tok })), me: { pos, pts: p.pts | 0 } };
+}
+const teamOf = (m, s) => (m.mode === 2 ? s >> 1 : s);
+const humanAt = (m, s) => m.players.find(p => p.slot === s && p.match === m);
+function scoreKill(m, slot, by) {
+  if (!m.ranked) return;
+  const vs = m.slots[slot];
+  const killer = Number.isInteger(by) && by >= 0 && by !== slot && m.slots[by] && teamOf(m, by) !== teamOf(m, slot) ? by : -1;
+  if (vs && vs.kind === "h") award(humanAt(m, slot), killer >= 0 ? -17 : -7);
+  if (killer >= 0) { const ks = m.slots[killer]; if (ks.kind === "h") award(humanAt(m, killer), 15); }
+  else m.alive.forEach(sl => { const x = m.slots[sl]; if (x.kind === "h" && teamOf(m, sl) !== teamOf(m, slot)) award(humanAt(m, sl), 7); });
+}
 function cleanPf(p) {
   p = p && typeof p === "object" ? p : {};
   return { n: String(p.n || "Jogador").replace(/[<>&"'`\\]/g, "").slice(0, 12) || "Jogador", i: p.i | 0, b: p.b | 0, v: p.v ? 1 : 0 };
@@ -93,13 +120,15 @@ function partyLeave(pl) {
 
 /* ---------------- Matchmaking ---------------- */
 function groupOf(pl) { return pl.party ? pl.party.members.filter(p => p.ws && p.ws.open && !p.match) : [pl]; }
-function enqueue(pl) {
+function enqueue(pl, mode) {
+  mode = mode === 1 || mode === 2 ? mode : 0; const cap = CAPS[mode];
   if (pl.party && pl.party.leader !== pl.id) return send(pl, { t: "err", m: "Somente o líder pode iniciar a partida." });
   const grp = groupOf(pl);
   if (grp.some(p => p.qroom || p.match)) return;
-  let room = queueRooms.find(r => r.members.length + grp.length <= MAX);
+  if (grp.length > cap) return send(pl, { t: "err", m: "Este modo aceita grupos de até " + cap + " jogadores." });
+  let room = queueRooms.find(r => r.mode === mode && r.members.length + grp.length <= cap);
   if (!room) {
-    room = { id: nextId++, members: [], t0: Date.now() };
+    room = { id: nextId++, members: [], t0: Date.now(), mode, cap };
     room.timer = setTimeout(() => launch(room), SEARCH_MS);
     room.tick = setInterval(() => roomBc(room), 1000);
     queueRooms.push(room);
@@ -107,10 +136,11 @@ function enqueue(pl) {
   grp.forEach(p => { p.qroom = room; room.members.push(p); });
   if (pl.party) pl.party.queue = room;
   roomBc(room);
+  if (room.members.length >= room.cap && !room.full) { room.full = true; clearTimeout(room.timer); room.timer = setTimeout(() => launch(room), 1500); }
 }
 function roomBc(room) {
   const left = Math.max(0, SEARCH_MS - (Date.now() - room.t0));
-  room.members.forEach(p => send(p, { t: "mm", n: room.members.length, left, max: MAX }));
+  room.members.forEach(p => send(p, { t: "mm", n: room.members.length, left, max: room.cap }));
 }
 function unqueue(pl) {
   const room = pl.qroom; if (!room) return;
@@ -129,17 +159,19 @@ function launch(room) {
   const hum = room.members.filter(p => p.ws && p.ws.open);
   room.members.forEach(p => p.qroom = null);
   if (!hum.length) return;
-  const m = { id: nextId++, slots: [], seed: Math.random() * 2 ** 31 | 0, map: Math.random() * 1000 | 0, alive: new Set(), places: {}, pos: {}, lastHit: {}, host: null, over: false, t0: Date.now() };
-  hum.forEach((p, i) => { m.slots.push({ slot: i, kind: "h", pid: p.id, sk: p.sk, hat: p.hat, pf: p.pf }); p.match = m; p.slot = i; });
-  for (let i = hum.length; i < MAX; i++) m.slots.push({ slot: i, kind: "b" });
+  const mode = room.mode | 0, cap = CAPS[mode];
+  const m = { mode, id: nextId++, slots: [], seed: Math.random() * 2 ** 31 | 0, map: Math.random() * 1000 | 0, alive: new Set(), places: {}, pos: {}, lastHit: {}, host: null, over: false, t0: Date.now() };
+  hum.forEach((p, i) => { m.slots.push({ slot: i, kind: "h", pid: p.id, sk: p.sk, hat: p.hat, gl: p.gl | 0, tr: p.tr | 0, pf: p.pf }); p.match = m; p.slot = i; });
+  for (let i = hum.length; i < cap; i++) m.slots.push({ slot: i, kind: "b" });
   m.slots.forEach(s => m.alive.add(s.slot));
   m.players = hum;
+  m.ranked = (mode === 1 || mode === 2) && new Set(hum.map(p => teamOf(m, p.slot))).size >= 2;
   m.host = hum[0];
   matches.set(m.id, m);
   hum.forEach(p => { if (p.party) p.party.queue = null; send(p, startMsg(m, p)); });
 }
 function startMsg(m, p, resume) {
-  return { t: "start", id: m.id, you: p.slot, host: m.host ? m.host.slot : -1, seed: m.seed, map: m.map, slots: m.slots, resume: !!resume, dead: Object.entries(m.places).map(([s, pl]) => [+s, pl]), el: Date.now() - m.t0 };
+  return { t: "start", mode: m.mode, ranked: !!m.ranked, id: m.id, you: p.slot, host: m.host ? m.host.slot : -1, seed: m.seed, map: m.map, slots: m.slots, resume: !!resume, dead: Object.entries(m.places).map(([s, pl]) => [+s, pl]), el: Date.now() - m.t0 };
 }
 const mbc = (m, msg, except) => m.players.forEach(p => p !== except && p.match === m && send(p, msg));
 const ownerOf = (m, slot) => { const s = m.slots[slot]; if (!s) return null; return s.kind === "h" ? m.players.find(p => p.slot === slot && p.match === m) : m.host; };
@@ -148,13 +180,14 @@ const owns = (m, p, slot) => { const s = m.slots[slot]; return !!s && (s.kind ==
 function kill(m, slot, by) {
   if (!m.alive.has(slot) || m.over) return;
   m.alive.delete(slot);
+  scoreKill(m, slot, by);
   const place = m.alive.size + 1;
   m.places[slot] = place;
   mbc(m, { t: "dead", slot, place, by: Number.isInteger(by) ? by : -1 });
-  if (m.alive.size <= 1) {
+  if (new Set([...m.alive].map(x => teamOf(m, x))).size <= 1) {
     m.over = true;
     const w = [...m.alive][0];
-    if (w != null) m.places[w] = 1;
+    m.alive.forEach(x => { m.places[x] = 1; });
     mbc(m, { t: "end", winner: w == null ? -1 : w });
     setTimeout(() => endMatch(m), 30000);
   }
@@ -181,7 +214,8 @@ function pickHost(m) {
 function onMsg(p, msg) {
   const m = p.match;
   switch (msg.t) {
-    case "pf": p.pf = cleanPf(msg.pf); if (Number.isInteger(msg.sk)) p.sk = msg.sk; if (Number.isInteger(msg.hat)) p.hat = msg.hat; p.party && partyBc(p.party); break;
+    case "rank": send(p, rankMsg(p)); break;
+    case "pf": p.pf = cleanPf(msg.pf); if (RANK[p.tok]) { RANK[p.tok].n = p.pf.n; RANK[p.tok].pf = p.pf; } p.gl = msg.gl | 0; p.tr = msg.tr | 0; if (Number.isInteger(msg.sk)) p.sk = msg.sk; if (Number.isInteger(msg.hat)) p.hat = msg.hat; p.party && partyBc(p.party); break;
     case "pcreate": if (p.match) break; partyLeave(p); { const pa = { code: mkCode(), leader: p.id, members: [p], queue: null }; parties.set(pa.code, pa); p.party = pa; partyBc(pa); } break;
     case "pjoin": {
       const pa = parties.get(String(msg.code || "").toUpperCase());
@@ -192,7 +226,7 @@ function onMsg(p, msg) {
       unqueue(p); partyLeave(p); pa.members.push(p); p.party = pa; partyBc(pa); break;
     }
     case "pleave": unqueue(p); partyLeave(p); break;
-    case "queue": if (!p.match) enqueue(p); break;
+    case "queue": if (!p.match) enqueue(p, msg.mode | 0); break;
     case "unqueue": unqueue(p); break;
     case "st": // estado das entidades que o cliente controla
       if (!m || !Array.isArray(msg.e)) break;
@@ -230,15 +264,6 @@ function onMsg(p, msg) {
 const APP_VER = (() => { try { const h = crypto.createHash("md5"); h.update(fs.readFileSync(path.join(__dirname, "index.html"))); h.update(fs.readFileSync(__filename)); return h.digest("hex").slice(0, 10); } catch { return "0"; } })();
 const server = http.createServer((req, res) => {
   let f = decodeURIComponent((req.url || "/").split("?")[0]);
-  if (f === "/.well-known/assetlinks.json") { // verificação do APK (TWA) — remove a barra de endereço
-    const pkg = process.env.APP_PACKAGE || "com.onrender.laser7.twa", sha = process.env.APP_SHA256 || "B6:3D:80:FE:0F:D2:28:1B:CE:BF:95:95:58:6D:A7:B4:F5:9A:EB:DC:71:1D:4C:32:21:30:18:35:05:A3:C1:16";
-    let body = null;
-    if (pkg && sha) body = JSON.stringify([{ relation: ["delegate_permission/common.handle_all_urls"], target: { namespace: "android_app", package_name: pkg, sha256_cert_fingerprints: sha.split(",").map(x => x.trim()).filter(Boolean) } }]);
-    else { try { body = fs.readFileSync(path.join(__dirname, ".well-known", "assetlinks.json")); } catch { } }
-    if (!body) { res.writeHead(404); return res.end("not found"); }
-    res.writeHead(200, { "content-type": "application/json", "access-control-allow-origin": "*" });
-    return res.end(body);
-  }
   if (f === "/health") { res.writeHead(200, { "content-type": "text/plain" }); return res.end("ok " + players.size); }
   if (f === "/" || f === "") f = "/index.html";
   const fp = path.join(__dirname, path.normalize(f).replace(/^(\.\.[\/\\])+/, ""));
@@ -265,14 +290,15 @@ server.on("upgrade", (req, sock) => {
           if (p.ws && p.ws !== ws && p.ws.open) { p.ws.onclose = null; p.ws.close(); }
           p.ws = ws;
         } else {
-          const tok = crypto.randomBytes(12).toString("hex");
-          p = { id: nextId++, tok, ws, pf: cleanPf(msg.pf), sk: msg.sk | 0, hat: msg.hat | 0, party: null, qroom: null, match: null, slot: -1 };
+          const tok = /^[a-f0-9]{24}$/.test(msg.tok || "") ? msg.tok : crypto.randomBytes(12).toString("hex");
+          p = { id: nextId++, tok, ws, pf: cleanPf(msg.pf), sk: msg.sk | 0, hat: msg.hat | 0, gl: msg.gl | 0, tr: msg.tr | 0, pts: (RANK[tok] && RANK[tok].pts) | 0, party: null, qroom: null, match: null, slot: -1 };
           players.set(tok, p);
         }
         if (msg.pf) p.pf = cleanPf(msg.pf);
         if (Number.isInteger(msg.sk)) p.sk = msg.sk;
         if (Number.isInteger(msg.hat)) p.hat = msg.hat;
-        send(p, { t: "welcome", id: p.id, tok: p.tok });
+        p.gl = msg.gl | 0; p.tr = msg.tr | 0;
+        send(p, { t: "welcome", id: p.id, tok: p.tok, pts: p.pts | 0 });
         if (p.party) partyBc(p.party);
         if (p.match && !p.match.over) { send(p, startMsg(p.match, p, true)); if (!p.match.host) pickHost(p.match); }
         return;
